@@ -42,7 +42,6 @@ public sealed class App : Application
             ContextMenuStrip = new Forms.ContextMenuStrip(),
         };
         tray.ContextMenuStrip.Items.Add("Открыть Deskly", null, (_, _) => ShowMain());
-        tray.ContextMenuStrip.Items.Add("Выключить весь свет", null, (_, _) => _ = home.AllOff());
         tray.ContextMenuStrip.Items.Add("Виджет на рабочем столе", null, (_, _) =>
         {
             home.Settings.ShowWidget = !home.Settings.ShowWidget; home.Settings.Save(); ApplyWidget();
@@ -52,6 +51,7 @@ public sealed class App : Application
         tray.MouseClick += (_, e) => { if (e.Button == Forms.MouseButtons.Left) ShowMain(); };
 
         if (home.HasToken) home.Start();
+        Updater.Shared.StartChecking();
         ApplyWidget();
         if (!background || !home.HasToken) ShowMain();
     }
@@ -93,7 +93,7 @@ public sealed class App : Application
         }
     }
 
-    void Quit()
+    public void Quit()
     {
         if (tray != null) { tray.Visible = false; tray.Dispose(); }
         Shutdown();

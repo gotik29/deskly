@@ -1,200 +1,369 @@
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 
 namespace Deskly;
 
-/// Главное окно: боковая панель (весь дом, комнаты, настройки) и сетка плиток.
-/// Размер меняется, окно разворачивается на весь экран.
+/// Главное окно — как на Mac: плавающая боковая панель (весь дом, комнаты, настройки)
+/// и плитки устройств во всю ширину. Размер меняется, окно разворачивается на весь экран.
 public sealed class MainWindow : Window
 {
     readonly Home home = Home.Shared;
-    string section = "home";           // home | room:<name> | settings
+    string section = "home";           // home | room:<id> | settings
     readonly Grid root = new();
+    ScrollViewer? body;
+    bool pendingRender;
 
     public MainWindow()
     {
         Title = "Deskly";
-        Width = 1180; Height = 780; MinWidth = 860; MinHeight = 560;
+        Width = 1180; Height = 780; MinWidth = 880; MinHeight = 580;
         Background = Ui.Background;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
-        try { Icon = System.Windows.Media.Imaging.BitmapFrame.Create(new Uri("pack://application:,,,/app.ico")); } catch { }
+        try { Icon = BitmapFrame.Create(new Uri("pack://application:,,,/app.ico")); } catch { }
+        Ui.DarkTitleBar(this);
         Content = root;
-        home.Changed += () => Dispatcher.Invoke(Render);
+        home.Changed += OnChanged;
+        Updater.Shared.Changed += OnChanged;
+        Closed += (_, _) => { home.Changed -= OnChanged; Updater.Shared.Changed -= OnChanged; };
+        // пока тянут полоску яркости, не перерисовываем — иначе она «вырвется» из-под мыши
+        PreviewMouseUp += (_, _) => { if (pendingRender) Dispatcher.InvokeAsync(Render); };
         Render();
     }
 
+    void OnChanged() => Dispatcher.InvokeAsync(Render);
+
     void Render()
     {
+        if (Mouse.Captured != null) { pendingRender = true; return; }
+        pendingRender = false;
+        var offset = body?.VerticalOffset ?? 0;
         root.Children.Clear();
         root.ColumnDefinitions.Clear();
-        if (!home.HasToken) { root.Children.Add(TokenView()); return; }
-        root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(232) });
+        if (!home.HasToken) { body = null; root.Children.Add(TokenView()); return; }
+        root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(248) });
         root.ColumnDefinitions.Add(new ColumnDefinition());
         var side = Sidebar(); Grid.SetColumn(side, 0); root.Children.Add(side);
-        var body = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = section == "settings" ? SettingsView() : HomeView() };
+        body = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = section == "settings" ? SettingsView() : HomeView() };
         Grid.SetColumn(body, 1); root.Children.Add(body);
+        body.ScrollToVerticalOffset(offset);
+    }
+
+    void Go(string id)
+    {
+        if (section == id) return;
+        section = id;
+        body = null;
+        Render();
     }
 
     // MARK: боковая панель
 
     UIElement Sidebar()
     {
-        var panel = new DockPanel { Background = Ui.Sidebar, LastChildFill = false };
-        var top = new StackPanel { Margin = new Thickness(12, 18, 12, 0) };
-        var brand = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(6, 0, 0, 18) };
-        brand.Children.Add(new Border { Width = 34, Height = 34, CornerRadius = new CornerRadius(9), Background = Ui.Coral, Child = Ui.Icon("\uE7F4", 17, Brushes.White) });
-        var names = new StackPanel { Margin = new Thickness(10, 0, 0, 0) };
-        names.Children.Add(Ui.Label("Deskly", 17, FontWeights.Bold));
-        names.Children.Add(Ui.Label("свет и рабочее место", 11, null, Ui.Secondary));
+        var panel = new DockPanel { LastChildFill = false };
+        var top = new StackPanel { Margin = new Thickness(10, 20, 10, 0) };
+        var brand = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(8, 0, 0, 22) };
+        FrameworkElement logo;
+        try { logo = new Image { Source = BitmapFrame.Create(new Uri("pack://application:,,,/app.ico")), Width = 38, Height = 38 }; }
+        catch { logo = new Border { Width = 38, Height = 38, CornerRadius = new CornerRadius(10), Background = Ui.Coral }; }
+        brand.Children.Add(logo);
+        var names = new StackPanel { Margin = new Thickness(11, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        names.Children.Add(Ui.Label("Deskly", 18, FontWeights.Bold));
+        names.Children.Add(Ui.Label("свет и рабочее место", 11.5, null, Ui.Secondary));
         brand.Children.Add(names);
         top.Children.Add(brand);
         top.Children.Add(Item("home", "Весь дом", "\uE80F"));
         var rooms = home.ByRoom();
         if (rooms.Count > 0)
         {
-            top.Children.Add(new TextBlock { Text = "КОМНАТЫ", FontSize = 10, FontWeight = FontWeights.Bold, Foreground = Ui.Secondary, Margin = new Thickness(10, 18, 0, 6) });
-            foreach (var (title, devices) in rooms) top.Children.Add(Item("room:" + title, title, "\uE80F", devices.Count(d => d.IsOn)));
+            var cap = Ui.Caps("Комнаты", 10.5); cap.Margin = new Thickness(12, 20, 0, 8);
+            top.Children.Add(cap);
+            foreach (var (room, title, devices) in rooms)
+                top.Children.Add(Item("room:" + (room?.Id ?? "none"), title, RoomGlyph(title), devices.Count(d => home.IsOn(d))));
         }
         DockPanel.SetDock(top, Dock.Top);
         panel.Children.Add(top);
-        var bottom = new StackPanel { Margin = new Thickness(12, 0, 12, 14) };
+
+        var bottom = new StackPanel { Margin = new Thickness(10, 0, 10, 14) };
+        var chips = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(6, 0, 0, 10) };
+        chips.Children.Add(Status("Облако", home.Info != null && home.Error == null, home.Error ?? "Умный дом Яндекса на связи"));
+        if (home.BarDevice != null)
+            chips.Children.Add(Status("Сеть", home.Lamp.Reachable, home.Lamp.Reachable ? $"Лампа на монитор на связи · {home.Lamp.Host}" : "Лампа на монитор не отвечает по сети"));
+        bottom.Children.Add(chips);
         bottom.Children.Add(Item("settings", "Настройки", "\uE713"));
         DockPanel.SetDock(bottom, Dock.Bottom);
         panel.Children.Add(bottom);
-        return panel;
+
+        return new Border
+        {
+            Child = panel, Background = Ui.Sidebar, CornerRadius = new CornerRadius(18), Margin = new Thickness(10),
+            BorderBrush = Ui.Border, BorderThickness = new Thickness(1),
+        };
     }
 
+    static string RoomGlyph(string name)
+    {
+        var n = name.ToLowerInvariant();
+        if (n.Contains("кухн")) return "\uE8C7";
+        if (n.Contains("кабинет") || n.Contains("офис")) return "\uE7F4";
+        return "\uE80F";
+    }
+
+    static UIElement Status(string title, bool ok, string tip)
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal };
+        row.Children.Add(new System.Windows.Shapes.Ellipse { Width = 7, Height = 7, Fill = ok ? Ui.Green : Ui.Secondary, Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center });
+        row.Children.Add(Ui.Caps(title, 9.5));
+        return new Border
+        {
+            Child = row, Padding = new Thickness(9, 4, 10, 4), CornerRadius = new CornerRadius(11), BorderBrush = Ui.Border,
+            BorderThickness = new Thickness(1), Margin = new Thickness(0, 0, 6, 0), ToolTip = tip,
+        };
+    }
+
+    /// Пункт меню: выбранный — тонкая коралловая обводка (как на Mac), без заливки цветом
     UIElement Item(string id, string title, string glyph, int badge = 0)
     {
         var selected = section == id;
         var g = new Grid();
-        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(28) });
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(30) });
         g.ColumnDefinitions.Add(new ColumnDefinition());
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var icon = Ui.Icon(glyph, 14, selected ? Brushes.White : Ui.Coral); g.Children.Add(icon);
-        var label = Ui.Label(title, 13, FontWeights.Medium, selected ? Brushes.White : Ui.Text); Grid.SetColumn(label, 1); g.Children.Add(label);
-        if (badge > 0) { var b = Ui.Label(badge.ToString(), 11, null, selected ? Brushes.White : Ui.Secondary); Grid.SetColumn(b, 2); g.Children.Add(b); }
-        return Ui.Plain(new Border
+        g.Children.Add(Ui.Icon(glyph, 15, Ui.Coral));
+        var label = Ui.Label(title, 14, selected ? FontWeights.SemiBold : FontWeights.Medium); Grid.SetColumn(label, 1); g.Children.Add(label);
+        if (badge > 0) { var b = Ui.Label(badge.ToString(), 12, FontWeights.SemiBold, Ui.Secondary); Grid.SetColumn(b, 2); g.Children.Add(b); }
+        var bg = new Border
         {
-            Child = g, Height = 34, Padding = new Thickness(8, 0, 10, 0), CornerRadius = new CornerRadius(8),
-            Background = selected ? Ui.Coral : Brushes.Transparent, Margin = new Thickness(0, 1, 0, 1),
-        }, () => { section = id; Render(); });
+            Child = g, Height = 38, Padding = new Thickness(8, 0, 12, 0), CornerRadius = new CornerRadius(11),
+            Background = selected ? Ui.Fill : Brushes.Transparent, Margin = new Thickness(0, 1, 0, 1),
+            BorderBrush = selected ? Ui.Coral : Brushes.Transparent, BorderThickness = new Thickness(1.5),
+        };
+        if (!selected)
+        {
+            bg.MouseEnter += (_, _) => bg.Background = Ui.Fill;
+            bg.MouseLeave += (_, _) => bg.Background = Brushes.Transparent;
+        }
+        return Ui.Plain(bg, () => Go(id));
     }
 
     // MARK: дом
 
     UIElement HomeView()
     {
-        var page = new StackPanel { Margin = new Thickness(32, 26, 32, 32) };
-        var header = new DockPanel { Margin = new Thickness(0, 0, 0, 22), LastChildFill = true };
-        var title = section.StartsWith("room:") ? section[5..] : "Весь дом";
+        var page = new StackPanel { Margin = new Thickness(34, 26, 34, 36) };
+        var rooms = home.ByRoom();
+        var inRoom = section.StartsWith("room:");
+        var current = inRoom ? rooms.FirstOrDefault(r => "room:" + (r.Room?.Id ?? "none") == section) : default;
+        if (inRoom && current.Devices == null) { section = "home"; inRoom = false; }
+
+        var header = new DockPanel { Margin = new Thickness(0, 0, 0, 26), LastChildFill = true };
         var right = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-        var on = home.Lights.Count(d => d.IsOn);
-        right.Children.Add(Ui.Pill(on > 0 ? $"Горит {on}" : "Свет выключен", () => _ = home.AllOff(), false, "\uEA80"));
-        right.Children.Add(new Border { Width = 8 });
-        right.Children.Add(Ui.Pill("Один цвет", () => OneColorPopup(), false, "\uE790"));
-        right.Children.Add(new Border { Width = 8 });
-        right.Children.Add(Ui.Pill("Обновить", () => _ = home.Refresh(), false, "\uE72C"));
+        var lit = home.Lights.Count(d => home.IsOn(d));
+        right.Children.Add(Ui.Chip("\uEA80", Ui.Coral, "Освещение", lit > 0 ? $"Горит {lit}" : "Выключено", () => { }));
+        if (home.Temperature is { } t)
+        {
+            right.Children.Add(new Border { Width = 10 });
+            right.Children.Add(Ui.Chip("\uE9CA", Ui.Violet, "Климат", $"{t:0.0}°", () => { }));
+        }
+        right.Children.Add(new Border { Width = 10 });
+        right.Children.Add(Ui.Pill("Один цвет", OneColorPopup, false, "\uE790", 44));
+        right.Children.Add(new Border { Width = 10 });
+        right.Children.Add(Ui.Circle(home.Loading ? "\uE895" : "\uE72C", () => _ = home.Refresh(), "Обновить", 44));
         DockPanel.SetDock(right, Dock.Right);
         header.Children.Add(right);
-        header.Children.Add(Ui.Label(title, 30, FontWeights.Bold));
+        header.Children.Add(Ui.Label(inRoom ? current.Title : "Весь дом", 34, FontWeights.Bold));
         page.Children.Add(header);
 
         if (home.Error is { } err)
-            page.Children.Add(new TextBlock { Text = err, Foreground = new SolidColorBrush(Color.FromRgb(255, 159, 10)), Margin = new Thickness(0, 0, 0, 14), FontFamily = Ui.Font });
+        {
+            page.Children.Add(new Border
+            {
+                Child = Ui.Wrap(err, 13, Ui.Warning), Padding = new Thickness(14, 10, 14, 10), CornerRadius = new CornerRadius(12),
+                Background = new SolidColorBrush(Color.FromArgb(0x1A, 0xFF, 0x9F, 0x0A)), Margin = new Thickness(0, 0, 0, 18),
+            });
+        }
         if (home.Info == null)
         {
             page.Children.Add(Ui.Label(home.Loading ? "Загружаю…" : "Нет данных", 14, null, Ui.Secondary));
             return page;
         }
-        foreach (var (roomTitle, devices) in home.ByRoom())
+
+        if (!inRoom)
         {
-            if (section.StartsWith("room:") && section[5..] != roomTitle) continue;
-            page.Children.Add(Ui.Caps(roomTitle));
-            var wrap = new WrapPanel { Margin = new Thickness(0, 0, 0, 22) };
-            foreach (var d in devices) wrap.Children.Add(Tile(d));
-            page.Children.Add(wrap);
+            var fav = home.Favorites;
+            if (fav.Count > 0) Group("\uE735", "Избранное", fav, page, false);
+            foreach (var (_, title, devices) in rooms) Group(RoomGlyph(title), title, devices, page, true);
         }
+        else Group(RoomGlyph(current.Title), current.Title, current.Devices!, page, true);
         return page;
+    }
+
+    /// Раздел: значок, название прописными, справа «Включено 2 из 3 ⏻» — вкл/выкл всё разом
+    void Group(string glyph, string title, List<Device> devices, StackPanel page, bool roomToggle)
+    {
+        var head = new DockPanel { Margin = new Thickness(2, 0, 0, 14) };
+        var toggleable = devices.Where(d => d.IsOnline || home.BarLive(d)).ToList();
+        if (roomToggle && toggleable.Count > 0)
+        {
+            var on = toggleable.Count(d => home.IsOn(d));
+            var row = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            row.Children.Add(Ui.Label($"Включено {on} из {toggleable.Count}", 13, FontWeights.SemiBold, Ui.Secondary));
+            row.Children.Add(new Border { Margin = new Thickness(8, 0, 0, 0), Child = Ui.Icon("\uE7E8", 12, Ui.Secondary) });
+            var bg = new Border { Child = row, Height = 32, Padding = new Thickness(14, 0, 12, 0), CornerRadius = new CornerRadius(16), Background = Ui.Fill };
+            var btn = Ui.Plain(bg, () => _ = home.ToggleRoom(toggleable, on == 0), on > 0 ? "Выключить всё в комнате" : "Включить всё в комнате");
+            DockPanel.SetDock(btn, Dock.Right); head.Children.Add(btn);
+        }
+        var left = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        left.Children.Add(Ui.Icon(glyph, 17, Ui.Secondary));
+        var cap = Ui.Caps(title, 13); cap.Margin = new Thickness(12, 0, 0, 0);
+        left.Children.Add(cap);
+        head.Children.Add(left);
+        page.Children.Add(head);
+        var grid = new TileGrid { Margin = new Thickness(0, 0, 0, 34) };
+        foreach (var d in devices) grid.Children.Add(Tile(d));
+        page.Children.Add(grid);
     }
 
     UIElement Tile(Device d)
     {
-        var isBar = d == home.BarDevice && home.Lamp.Reachable;
-        var on = isBar ? home.Lamp.MainOn || home.Lamp.BgOn : d.IsOn;
-        var glow = on ? (isBar && home.Lamp.BgOn ? home.Lamp.BgColor : d.LightColor) : (Color?)null;
-        var g = new Grid { Width = 250, Height = 124 };
+        var live = home.BarLive(d);
+        var lamp = home.Lamp;
+        var on = home.IsOn(d) || live && lamp.BgOn;
+        Color? glow = null;
+        if (on)
+        {
+            if (d.IsAC) glow = d.Mode("thermostat") is { } m ? AC.ModeColor(m) : Palette.Violet;
+            else if (live && lamp.BgOn) glow = lamp.BgColor;
+            else if (d.IsLight) glow = d.LightColor;
+            else glow = Palette.Coral;
+        }
+
+        var g = new Grid();
         g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         g.RowDefinitions.Add(new RowDefinition());
         g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
+        // верх: значок устройства, справа настройки и питание
         var top = new DockPanel();
-        var power = Ui.Power(on, () => _ = isBar ? BarAll(!on) : home.Toggle(d, !on));
-        DockPanel.SetDock(power, Dock.Right); top.Children.Add(power);
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top };
+        if (d.IsLight || d.IsAC)
+        {
+            var more = Ui.Circle("\uE9E9", () => OpenPanel(d), "Настройки", 34, Ui.Secondary);
+            more.Margin = new Thickness(0, 0, 8, 0);
+            buttons.Children.Add(more);
+        }
+        buttons.Children.Add(Ui.Power(on, () => _ = home.Toggle(d, !on)));
+        DockPanel.SetDock(buttons, Dock.Right); top.Children.Add(buttons);
         top.Children.Add(new Border
         {
-            Width = 40, Height = 40, CornerRadius = new CornerRadius(20), HorizontalAlignment = HorizontalAlignment.Left,
-            Background = on ? Brushes.White : Ui.Fill, Child = Ui.Icon(d.Glyph, 18, on ? Brushes.Black : Ui.Secondary),
+            Width = 46, Height = 46, CornerRadius = new CornerRadius(23), HorizontalAlignment = HorizontalAlignment.Left,
+            Background = on ? Brushes.White : Ui.Fill, Child = Ui.Icon(d.Glyph, 21, on ? Brushes.Black : Ui.Secondary),
         });
         g.Children.Add(top);
 
-        var names = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 8) };
-        names.Children.Add(Ui.Label(d.Name, 14, FontWeights.SemiBold));
-        var status = isBar ? $"Спереди {(home.Lamp.MainOn ? home.Lamp.MainBright + "%" : "выкл")} · Сзади {(home.Lamp.BgOn ? home.Lamp.BgBright + "%" : "выкл")}" : d.StatusText;
-        names.Children.Add(Ui.Label(status, 12, null, d.IsOnline ? Ui.Secondary : new SolidColorBrush(Color.FromRgb(255, 159, 10))));
+        var names = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 12) };
+        names.Children.Add(Ui.Label(d.Name, 16, FontWeights.SemiBold));
+        string status;
+        if (!d.IsOnline && !live) status = "Не в сети";
+        else if (live) status = !lamp.MainOn && !lamp.BgOn ? "Выключено" : $"Спереди {(lamp.MainOn ? lamp.MainBright + "%" : "выкл")} · Сзади {(lamp.BgOn ? lamp.BgBright + "%" : "выкл")}";
+        else status = d.StatusText;
+        names.Children.Add(Ui.Label(status, 12.5, null, d.IsOnline || live ? Ui.Secondary : Ui.Warning));
         Grid.SetRow(names, 1); g.Children.Add(names);
 
-        if (d.BrightnessCap != null)
+        if (live)
         {
-            var bar = Ui.BrightnessBar(d.IsOn ? d.Brightness ?? 100 : 0, d.LightColor, v => _ = v < 1 ? home.Toggle(d, false) : home.SetBrightness(d, v));
+            // две полоски: спереди белый, сзади — цвет подсветки
+            var strips = new Grid();
+            strips.ColumnDefinitions.Add(new ColumnDefinition());
+            strips.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(10) });
+            strips.ColumnDefinitions.Add(new ColumnDefinition());
+            var front = Ui.BrightnessBar(lamp.MainOn ? lamp.MainBright : 0, Palette.FromKelvin(4500), v => { if (v < 1) lamp.SetMainPower(false); else _ = home.SetBrightness(d, v); });
+            var back = Ui.BrightnessBar(lamp.BgOn ? lamp.BgBright : 0, lamp.BgColor, v => { if (v < 1) lamp.SetBackPower(false); else lamp.SetBackBright(v); });
+            front.ToolTip = "Спереди"; back.ToolTip = "Сзади";
+            Grid.SetColumn(back, 2);
+            strips.Children.Add(front); strips.Children.Add(back);
+            Grid.SetRow(strips, 2); g.Children.Add(strips);
+        }
+        else if (d.BrightnessCap != null)
+        {
+            var bar = Ui.BrightnessBar(on ? d.Brightness ?? 100 : 0, d.LightColor, v => _ = v < 1 ? home.Toggle(d, false) : home.SetBrightness(d, v));
             Grid.SetRow(bar, 2); g.Children.Add(bar);
         }
-        var card = Ui.CardBox(g, glow);
-        card.Margin = new Thickness(0, 0, 14, 14);
-        card.Opacity = d.IsOnline ? 1 : 0.55;
-        card.Cursor = System.Windows.Input.Cursors.Hand;
+
+        var card = new Border
+        {
+            Child = g, Background = on ? Ui.CardOn : Ui.Card, CornerRadius = new CornerRadius(20), Padding = new Thickness(18, 16, 16, 16),
+            BorderBrush = glow.HasValue ? new SolidColorBrush(glow.Value) : Ui.Border, BorderThickness = new Thickness(glow.HasValue ? 2 : 1),
+            Opacity = d.IsOnline || live ? 1 : 0.55, Cursor = Cursors.Hand,
+        };
         card.MouseLeftButtonUp += (_, e) =>
         {
-            if (e.OriginalSource is FrameworkElement fe && IsInsideButton(fe)) return;
-            if (d.IsLight) new LightPanel(d) { Owner = this }.Show();
+            if (e.Handled || e.OriginalSource is DependencyObject o && InsideControl(o)) return;
+            OpenPanel(d);
         };
+        card.MouseRightButtonUp += (_, e) => { TileMenu(card, d); e.Handled = true; };
         return card;
     }
 
-    static bool IsInsideButton(DependencyObject o)
+    static bool InsideControl(DependencyObject o)
     {
-        for (var p = o; p != null; p = VisualTreeHelper.GetParent(p))
-        {
-            if (p is Button) return true;
-            // полоска яркости — своя область нажатия
-            if (p is Grid g && g.Cursor == System.Windows.Input.Cursors.Hand) return true;
-        }
+        for (var p = o; p != null; p = p is Visual ? VisualTreeHelper.GetParent(p) : null)
+            if (p is Button || p is FrameworkElement { Tag: "slider" }) return true;
         return false;
     }
 
-    async Task BarAll(bool on)
+    void OpenPanel(Device d)
     {
-        await home.Lamp.SetMainPower(on);
-        await home.Lamp.SetBackPower(on);
-        Render();
+        if (d.IsLight) new LightPanel(d) { Owner = this }.Show();
+        else if (d.IsAC) new ACPanel(d) { Owner = this }.Show();
+    }
+
+    /// Правый клик по плитке: в избранное
+    void TileMenu(FrameworkElement target, Device d)
+    {
+        var fav = home.Settings.FavoriteIds.Contains(d.Id);
+        var list = new StackPanel { Margin = new Thickness(6) };
+        var popup = new Popup
+        {
+            PlacementTarget = target, Placement = PlacementMode.MousePoint, StaysOpen = false, AllowsTransparency = true,
+            Child = new Border { Child = list, Background = new SolidColorBrush(Color.FromRgb(0x22, 0x22, 0x23)), CornerRadius = new CornerRadius(12), BorderBrush = Ui.Border, BorderThickness = new Thickness(1) },
+        };
+        void Add(string glyph, string text, Action act)
+        {
+            var row = new StackPanel { Orientation = Orientation.Horizontal };
+            row.Children.Add(Ui.Icon(glyph, 13, Ui.Coral));
+            var l = Ui.Label(text, 13); l.Margin = new Thickness(10, 0, 0, 0); row.Children.Add(l);
+            var b = new Border { Child = row, Height = 32, Padding = new Thickness(10, 0, 14, 0), CornerRadius = new CornerRadius(8), Background = Brushes.Transparent };
+            b.MouseEnter += (_, _) => b.Background = Ui.FillHover;
+            b.MouseLeave += (_, _) => b.Background = Brushes.Transparent;
+            list.Children.Add(Ui.Plain(b, () => { popup.IsOpen = false; act(); }));
+        }
+        Add(fav ? "\uE8D9" : "\uE734", fav ? "Убрать из избранного" : "В избранное", () => home.ToggleFavorite(d));
+        if (d.IsLight || d.IsAC) Add("\uE9E9", "Настройки", () => OpenPanel(d));
+        popup.IsOpen = true;
     }
 
     void OneColorPopup()
     {
         var w = new Window
         {
-            Owner = this, Title = "Один цвет", Width = 360, SizeToContent = SizeToContent.Height, ResizeMode = ResizeMode.NoResize,
-            Background = Ui.Card, WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Owner = this, Title = "Один цвет", Width = 400, SizeToContent = SizeToContent.Height, ResizeMode = ResizeMode.NoResize,
+            Background = Ui.Background, WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false,
         };
-        var p = new StackPanel { Margin = new Thickness(20) };
-        p.Children.Add(Ui.Label("Один цвет для всего света", 15, FontWeights.Bold));
-        p.Children.Add(new TextBlock { Text = "Включённые лампы и задняя подсветка станут одного цвета.", Foreground = Ui.Secondary, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 14), FontFamily = Ui.Font });
-        p.Children.Add(Ui.Caps("Любимые"));
+        Ui.DarkTitleBar(w);
+        w.KeyDown += (_, e) => { if (e.Key == Key.Escape) w.Close(); };
+        var p = new StackPanel { Margin = new Thickness(24, 20, 24, 24) };
+        p.Children.Add(Ui.Label("Один цвет", 22, FontWeights.Bold));
+        p.Children.Add(Ui.Wrap("Включённые лампы и задняя подсветка станут одного цвета. Какие лампы участвуют — в настройках."));
+        p.Children.Add(Ui.Spacer(18));
+        var cap = Ui.Caps("Любимые"); cap.Margin = new Thickness(0, 0, 0, 10); p.Children.Add(cap);
         p.Children.Add(Ui.Favorites(home.Settings.FavoriteColors, c => { _ = home.ApplyToAll(c); w.Close(); }));
-        p.Children.Add(new Border { Height = 14 });
+        p.Children.Add(Ui.Spacer(20));
         p.Children.Add(Ui.Spectrum(true, c => { _ = home.ApplyToAll(c); w.Close(); }));
         w.Content = p;
         w.ShowDialog();
@@ -221,7 +390,7 @@ public sealed class MainWindow : Window
             p.Children.Add(row);
         }
         Step("1", "Нажмите кнопку — откроется страница Яндекса. Войдите и разрешите доступ к Умному дому.");
-        var getKey = Ui.Pill("Получить ключ на Яндексе", () => Process.Start(new ProcessStartInfo(YandexApi.AuthUrl) { UseShellExecute = true }), true, "\uE8A7");
+        var getKey = Ui.Pill("Получить ключ на Яндексе", () => Open(YandexApi.AuthUrl), true, "\uE8A7", 40);
         getKey.Margin = new Thickness(36, 12, 0, 0);
         p.Children.Add(getKey);
         Step("2", "Яндекс покажет ключ (начинается на «y0_»). Скопируйте его.");
@@ -229,7 +398,7 @@ public sealed class MainWindow : Window
         var (field, box) = Ui.Input("y0_…");
         field.Margin = new Thickness(36, 12, 0, 0);
         p.Children.Add(field);
-        var error = new TextBlock { Foreground = new SolidColorBrush(Color.FromRgb(255, 159, 10)), FontFamily = Ui.Font, Margin = new Thickness(36, 8, 0, 0), TextWrapping = TextWrapping.Wrap };
+        var error = new TextBlock { Foreground = Ui.Warning, FontFamily = Ui.Font, Margin = new Thickness(36, 8, 0, 0), TextWrapping = TextWrapping.Wrap };
         p.Children.Add(error);
         async Task Connect()
         {
@@ -239,50 +408,149 @@ public sealed class MainWindow : Window
             if (e == null) { home.Start(); Render(); }
         }
         box.KeyDown += (_, e) => { if (e.Key == Key.Enter) _ = Connect(); };
-        var connect = Ui.Pill("Подключить", () => _ = Connect(), true);
+        var connect = Ui.Pill("Подключить", () => _ = Connect(), true, null, 40);
         connect.Margin = new Thickness(36, 4, 0, 0);
         p.Children.Add(connect);
-        p.Children.Add(new TextBlock { Text = "Ключ хранится только на этом компьютере и даёт доступ только к Умному дому.", Foreground = Ui.Secondary, FontFamily = Ui.Font, Margin = new Thickness(36, 16, 0, 0), TextWrapping = TextWrapping.Wrap, FontSize = 11 });
+        p.Children.Add(new TextBlock { Text = "Ключ хранится только на этом компьютере и даёт доступ только к Умному дому.", Foreground = Ui.Secondary, FontFamily = Ui.Font, Margin = new Thickness(36, 16, 0, 0), TextWrapping = TextWrapping.Wrap, FontSize = 11.5 });
         return p;
     }
 
-    // MARK: настройки
+    public static void Open(string url) { try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); } catch { } }
+
+    // MARK: настройки — как на Mac
+
+    readonly HashSet<string> expanded = new();
 
     UIElement SettingsView()
     {
-        var page = new StackPanel { Margin = new Thickness(32, 26, 32, 32), MaxWidth = 760, HorizontalAlignment = HorizontalAlignment.Left };
-        page.Children.Add(Ui.Label("Настройки", 30, FontWeights.Bold));
-        page.Children.Add(new Border { Height = 18 });
+        var s = home.Settings;
+        var page = new StackPanel { Margin = new Thickness(40, 26, 40, 40), MaxWidth = 720, HorizontalAlignment = HorizontalAlignment.Left };
+        page.Children.Add(Ui.Label("Настройки", 34, FontWeights.Bold));
+        page.Children.Add(Ui.Spacer(24));
+        void Save() { s.Save(); Render(); }
 
-        UIElement Row(string title, UIElement right)
+        // обновления
+        var up = Updater.Shared;
+        var version = Updater.Current;
+        FrameworkElement upRight = up.State switch
         {
-            var d = new DockPanel { Height = 44, Margin = new Thickness(14, 0, 14, 0) };
-            DockPanel.SetDock(right, Dock.Right); d.Children.Add(right);
-            d.Children.Add(Ui.Label(title, 13, FontWeights.Medium));
-            return d;
-        }
-        void Section(string caption, params UIElement[] rows)
+            Updater.Status.Checking => Ui.Value("Проверяем…"),
+            Updater.Status.Downloading => Ui.Value("Скачиваем…"),
+            Updater.Status.Available => Ui.Pill("Установить", () => _ = up.Install(), true, null, 30),
+            _ => Ui.Pill("Проверить", () => _ = up.Check(), false, null, 30),
+        };
+        var upText = up.State switch
         {
-            page.Children.Add(Ui.Caps(caption));
-            var s = new StackPanel();
-            foreach (var r in rows) s.Children.Add(r);
-            var card = Ui.CardBox(s, null, 0); card.Margin = new Thickness(0, 0, 0, 20);
-            page.Children.Add(card);
-        }
+            Updater.Status.Checking => "Ищем новую версию",
+            Updater.Status.Available => $"Найдено обновление {up.Latest}",
+            Updater.Status.Downloading => $"Версия {up.Latest}",
+            Updater.Status.Failed => up.Message ?? "Не получилось проверить",
+            Updater.Status.UpToDate => "Обновлений нет",
+            _ => "Ещё не проверяли",
+        };
+        page.Children.Add(Ui.SectionHeader("\uE895", "Обновления"));
+        page.Children.Add(Ui.Group(
+            Ui.Row("Версия", Ui.Value(Updater.Format(version))),
+            Ui.Row(upText, upRight)));
 
-        var version = System.Reflection.Assembly.GetExecutingAssembly().GetName().Version;
-        Section("Обновления",
-            Row($"Версия {version?.Major}.{version?.Minor}.{version?.Build}", Ui.Pill("Открыть выпуски", () => Process.Start(new ProcessStartInfo("https://github.com/gotik29/deskly/releases") { UseShellExecute = true }))));
-        Section("Яндекс",
-            Row("Умный дом", Ui.Label($"{home.Info?.Devices.Count ?? 0} устройств", 12, null, Ui.Secondary)),
-            Row("Ключ Яндекса", Ui.Pill("Сменить", () => { home.Settings.Token = null; home.Settings.Save(); Render(); })));
-        Section("Рабочий стол",
-            Row("Виджет на рабочем столе", Ui.Switch(home.Settings.ShowWidget, v => { home.Settings.ShowWidget = v; home.Settings.Save(); App.Current.ApplyWidget(); Render(); })),
-            Row("Запускать вместе с Windows", Ui.Switch(Settings.AutoStart, v => { Settings.AutoStart = v; Render(); })));
-        var lamp = home.Lamp.Reachable ? $"На связи · {home.Settings.YeelightHost}" : "Не найдена";
-        Section("Лампа Yeelight по сети",
-            Row("Состояние", Ui.Label(lamp, 12, null, Ui.Secondary)),
-            Row("Найти заново", Ui.Pill("Искать", async () => { home.Settings.YeelightHost = null; await home.Lamp.Refresh(); Render(); })));
+        // Яндекс
+        page.Children.Add(Ui.SectionHeader("\uE77B", "Яндекс"));
+        page.Children.Add(Ui.Group(
+            Ui.Row("Умный дом", Ui.Value($"{home.Info?.Devices.Count ?? 0} устройств")),
+            Ui.Row("Сменить ключ Яндекса", null, "\uE8D7", () => { s.Token = null; s.Save(); Render(); }),
+            Ui.Row("Открыть Умный дом в браузере", null, "\uE774", () => Open("https://yandex.ru/quasar/iot"))));
+
+        // виджет
+        var widgetIds = s.WidgetDeviceIds;
+        var all = home.Controllable.ToList();
+        var widgetRows = new List<UIElement>
+        {
+            Ui.Row("Виджет на рабочем столе", Ui.Switch(s.ShowWidget, v => { s.ShowWidget = v; s.Save(); App.Current.ApplyWidget(); Render(); })),
+            Expander("widget", "Устройства в виджете", "\uE71D", widgetIds.Count == 0 ? "все" : $"{widgetIds.Count} из {all.Count}"),
+        };
+        if (expanded.Contains("widget"))
+            foreach (var d in all)
+                widgetRows.Add(DeviceToggle(d, widgetIds.Count == 0 || widgetIds.Contains(d.Id), on =>
+                {
+                    if (widgetIds.Count == 0) widgetIds.AddRange(all.Select(x => x.Id));
+                    if (on) { if (!widgetIds.Contains(d.Id)) widgetIds.Add(d.Id); } else widgetIds.Remove(d.Id);
+                    if (widgetIds.Count == all.Count) widgetIds.Clear();
+                    s.Save(); Render();
+                }));
+        page.Children.Add(Ui.SectionHeader("\uE8A9", "Виджет"));
+        page.Children.Add(Ui.Group(widgetRows.ToArray()));
+
+        // цвета
+        var colorRows = new List<UIElement>
+        {
+            Ui.Row("Набор цветов", Ui.Favorites(s.FavoriteColors, _ => FavoriteEditor.Open(this), 24, () => FavoriteEditor.Open(this), 8)),
+            Expander("onecolor", "Лампы для «Один цвет»", "\uE790", s.OneColorIds.Count == 0 ? "все лампы" : $"{s.OneColorIds.Count}"),
+        };
+        if (expanded.Contains("onecolor"))
+        {
+            var colorLights = home.Lights.Where(l => l.ColorModel != null && !home.IsBar(l)).ToList();
+            foreach (var d in colorLights)
+                colorRows.Add(DeviceToggle(d, home.InOneColor(d), on =>
+                {
+                    var ids = s.OneColorIds;
+                    if (ids.Count == 0) ids.AddRange(colorLights.Select(x => x.Id));
+                    if (on) { if (!ids.Contains(d.Id)) ids.Add(d.Id); } else ids.Remove(d.Id);
+                    if (ids.Count == colorLights.Count) ids.Clear();
+                    Save();
+                }));
+            if (home.BarDevice != null)
+                colorRows.Add(ToggleRow("\uE781", "Задняя подсветка лампы на мониторе", s.OneColorBacklight, v => { s.OneColorBacklight = v; Save(); }));
+        }
+        page.Children.Add(Ui.SectionHeader("\uE790", "Цвета"));
+        page.Children.Add(Ui.Group(colorRows.ToArray()));
+
+        // лампа на монитор и синхронизация
+        var lights = home.Lights.ToList();
+        var lamp = home.Lamp;
+        var lampState = lamp.Reachable ? $"На связи · {lamp.Host}" : lamp.Searching ? "Ищем в сети…" : "Не найдена";
+        var (ipBox, ipInput) = Ui.Input("авто", s.YeelightHost ?? "");
+        ipBox.Width = 180; ipBox.Padding = new Thickness(10, 5, 10, 5);
+        ipInput.KeyDown += (_, e) => { if (e.Key == Key.Enter) { lamp.Rediscover(ipInput.Text); Render(); } };
+        page.Children.Add(Ui.SectionHeader("\uE8AB", "Синхронизация"));
+        page.Children.Add(Ui.Group(
+            Ui.Row("Лампа на мониторе", Ui.Dropdown(lights.Select(l => (l.Id, l.Name)).ToList(), home.BarDevice?.Id, id => { s.BarDeviceId = id; Save(); })),
+            Ui.Row("Связь по сети", Ui.Value(lampState), null, null, lamp.Reachable ? null : "Нужна для задней подсветки. В приложении Yeelight включите у лампы «Управление по локальной сети»."),
+            Ui.Row("Адрес лампы", ipBox, null, null, "Пусто — найти автоматически. Enter — применить."),
+            Ui.Row("Найти лампу заново", Ui.Pill("Искать", () => { lamp.Rediscover(); Render(); }, false, "\uE721", 30)),
+            Ui.Row("Задняя подсветка как лампа", Ui.Switch(s.LampSync, v => { s.LampSync = v; home.Resync(); Save(); }), null, null,
+                "Цвет, яркость и вкл/выкл задней части повторяют выбранную лампу; пульт управляет и ею."),
+            Ui.Row("Лампа", Ui.Dropdown(lights.Where(l => !home.IsBar(l)).Select(l => (l.Id, l.Name)).ToList(), home.SyncLamp?.Id, id => { s.SyncLampId = id; home.Resync(); Save(); }))));
+
+        // компьютер
+        page.Children.Add(Ui.SectionHeader("\uE7F4", "Компьютер"));
+        page.Children.Add(Ui.Group(
+            Ui.Row("Запускать вместе с Windows", Ui.Switch(Settings.AutoStart, v => { Settings.AutoStart = v; Render(); }))));
+
+        var quit = Ui.Plain(new TextBlock { Text = "Выйти из Deskly", Foreground = Ui.Danger, FontFamily = Ui.Font, FontSize = 14, FontWeight = FontWeights.SemiBold }, () => App.Current.Quit());
+        quit.HorizontalAlignment = HorizontalAlignment.Center;
+        page.Children.Add(quit);
         return page;
+    }
+
+    /// Строка-раскрывашка со стрелкой
+    UIElement Expander(string id, string title, string glyph, string summary)
+    {
+        var open = expanded.Contains(id);
+        var right = new StackPanel { Orientation = Orientation.Horizontal };
+        right.Children.Add(Ui.Value(summary));
+        right.Children.Add(new Border { Margin = new Thickness(10, 0, 0, 0), Child = Ui.Icon(open ? "\uE70E" : "\uE70D", 11, Ui.Secondary) });
+        return Ui.Row(title, right, glyph, () => { if (!expanded.Remove(id)) expanded.Add(id); Render(); });
+    }
+
+    static UIElement DeviceToggle(Device d, bool on, Action<bool> changed) => ToggleRow(d.Glyph, d.Name, on, changed);
+
+    static UIElement ToggleRow(string glyph, string title, bool on, Action<bool> changed)
+    {
+        var d = new DockPanel { Height = 46, Margin = new Thickness(50, 0, 14, 0) };
+        var sw = Ui.Switch(on, changed); DockPanel.SetDock(sw, Dock.Right); d.Children.Add(sw);
+        var ic = Ui.Icon(glyph, 14, on ? Ui.Coral : Ui.Secondary); ic.Width = 22; ic.Margin = new Thickness(0, 0, 10, 0);
+        DockPanel.SetDock(ic, Dock.Left); d.Children.Add(ic);
+        d.Children.Add(Ui.Label(title, 13.5, FontWeights.Medium));
+        return d;
     }
 }

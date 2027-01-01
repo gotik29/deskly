@@ -1,26 +1,33 @@
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Shapes;
 
 namespace Deskly;
 
-/// Элементы интерфейса в стиле Deskly: плоско, чёрно-белая основа, коралловый и фиолетовый акценты.
-/// Интерфейс собирается кодом — так ошибки видно при сборке, а не при запуске.
+/// Элементы интерфейса в стиле Deskly для Mac: плоско, чёрная основа, тонкие рамки,
+/// коралловый и фиолетовый акценты. Интерфейс собирается кодом — ошибки видно при сборке.
 public static class Ui
 {
     public static readonly Brush Background = B(0x0D, 0x0D, 0x0D);
-    public static readonly Brush Sidebar = B(0x13, 0x13, 0x13);
-    public static readonly Brush Card = B(0x18, 0x18, 0x18);
-    public static readonly Brush CardOn = B(0x22, 0x22, 0x22);
-    public static readonly Brush Border = new SolidColorBrush(Color.FromArgb(0x1F, 0xFF, 0xFF, 0xFF));
-    public static readonly Brush Text = Brushes.White;
-    public static readonly Brush Secondary = new SolidColorBrush(Color.FromArgb(0x99, 0xFF, 0xFF, 0xFF));
+    public static readonly Brush Sidebar = B(0x1A, 0x1A, 0x1B);
+    public static readonly Brush Card = B(0x17, 0x17, 0x17);
+    public static readonly Brush CardOn = B(0x21, 0x21, 0x21);
+    public static readonly Brush Border = new SolidColorBrush(Color.FromArgb(0x1C, 0xFF, 0xFF, 0xFF));
+    public static readonly Brush Separator = new SolidColorBrush(Color.FromArgb(0x12, 0xFF, 0xFF, 0xFF));
+    public static readonly Brush Text = new SolidColorBrush(Color.FromRgb(0xF5, 0xF5, 0xF7));
+    public static readonly Brush Secondary = new SolidColorBrush(Color.FromArgb(0x8C, 0xF5, 0xF5, 0xF7));
     public static readonly Brush Coral = new SolidColorBrush(Palette.Coral);
     public static readonly Brush Violet = new SolidColorBrush(Palette.Violet);
-    public static readonly Brush Fill = new SolidColorBrush(Color.FromArgb(0x14, 0xFF, 0xFF, 0xFF));
+    public static readonly Brush Green = B(0x30, 0xD1, 0x58);
+    public static readonly Brush Warning = B(0xFF, 0x9F, 0x0A);
+    public static readonly Brush Danger = B(0xFF, 0x45, 0x3A);
+    public static readonly Brush Fill = new SolidColorBrush(Color.FromArgb(0x12, 0xFF, 0xFF, 0xFF));
+    public static readonly Brush FillHover = new SolidColorBrush(Color.FromArgb(0x1E, 0xFF, 0xFF, 0xFF));
     public static readonly FontFamily Font = new("Segoe UI Variable Display, Segoe UI");
     public static readonly FontFamily Icons = new("Segoe Fluent Icons, Segoe MDL2 Assets");
 
@@ -32,12 +39,20 @@ public static class Ui
         FontFamily = Font, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center,
     };
 
-    /// Мелкий заголовок раздела прописными
-    public static TextBlock Caps(string text) => new()
+    public static TextBlock Wrap(string text, double size = 13, Brush? color = null) => new()
     {
-        Text = text.ToUpperInvariant(), FontSize = 11, FontWeight = FontWeights.Bold, Foreground = Secondary,
-        FontFamily = Font, Margin = new Thickness(0, 0, 0, 8),
+        Text = text, FontSize = size, Foreground = color ?? Secondary, FontFamily = Font, TextWrapping = TextWrapping.Wrap, LineHeight = size + 5,
     };
+
+    /// Мелкий заголовок прописными, вразрядку — как на Mac
+    public static TextBlock Caps(string text, double size = 11, Brush? color = null) => new()
+    {
+        Text = Spaced(text.ToUpperInvariant()), FontSize = size, FontWeight = FontWeights.Bold, Foreground = color ?? Secondary,
+        FontFamily = Font, VerticalAlignment = VerticalAlignment.Center,
+    };
+
+    /// WPF не умеет разрядку букв — добавляем тонкие пробелы
+    static string Spaced(string s) => string.Join("\u200A", s.ToCharArray());
 
     public static TextBlock Icon(string glyph, double size = 14, Brush? color = null) => new()
     {
@@ -45,33 +60,22 @@ public static class Ui
         VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center,
     };
 
-    /// Карточка с тонкой рамкой; у включённых устройств рамка — цветом их света
-    public static Border CardBox(UIElement child, Color? glow = null, double padding = 14) => new()
+    public static Border Spacer(double h) => new() { Height = h };
+
+    /// Карточка с тонкой рамкой
+    public static Border CardBox(UIElement child, double padding = 18, double radius = 18) => new()
     {
-        Child = child, Background = glow.HasValue ? CardOn : Card, CornerRadius = new CornerRadius(16),
-        BorderBrush = glow.HasValue ? new SolidColorBrush(glow.Value) : Border,
-        BorderThickness = new Thickness(glow.HasValue ? 2 : 1), Padding = new Thickness(padding),
+        Child = child, Background = Card, CornerRadius = new CornerRadius(radius),
+        BorderBrush = Border, BorderThickness = new Thickness(1), Padding = new Thickness(padding),
     };
 
-    /// Круглая кнопка питания: включено — коралловая, выключено — тёмная
-    public static Button Power(bool on, Action click, double size = 32)
-    {
-        var b = Plain(new Border
-        {
-            Width = size, Height = size, CornerRadius = new CornerRadius(size / 2),
-            Background = on ? Coral : Fill, BorderBrush = on ? Brushes.Transparent : Border, BorderThickness = new Thickness(1),
-            Child = Icon("\uE7E8", size * 0.42, on ? Brushes.White : Text),
-        }, click);
-        b.ToolTip = on ? "Выключить" : "Включить";
-        return b;
-    }
-
     /// Кнопка без системного оформления — содержимое и есть кнопка
-    public static Button Plain(UIElement content, Action click)
+    public static Button Plain(UIElement content, Action click, string? tip = null)
     {
         var b = new Button { Content = content, Cursor = Cursors.Hand, Background = Brushes.Transparent, BorderThickness = new Thickness(0), Padding = new Thickness(0), Focusable = false };
         b.Template = PlainTemplate;
-        b.Click += (_, _) => click();
+        b.Click += (_, e) => { e.Handled = true; click(); };
+        if (tip != null) b.ToolTip = tip;
         return b;
     }
 
@@ -79,44 +83,96 @@ public static class Ui
     static ControlTemplate BuildPlainTemplate()
     {
         var t = new ControlTemplate(typeof(Button));
-        var f = new FrameworkElementFactory(typeof(ContentPresenter));
-        t.VisualTree = f;
+        t.VisualTree = new FrameworkElementFactory(typeof(ContentPresenter));
         return t;
     }
 
-    /// Кнопка-капсула: основная — коралловая, второстепенная — тёмная
-    public static Button Pill(string text, Action click, bool primary = false, string? glyph = null)
+    /// Подсветка при наведении для тёмных кнопок
+    static void Hover(Border b, Brush normal)
     {
-        // По центру — кнопка может быть растянута на всю ширину
-        var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
-        if (glyph != null) row.Children.Add(new Border { Margin = new Thickness(0, 0, 8, 0), Child = Icon(glyph, 13, primary ? Brushes.White : Text) });
-        row.Children.Add(Label(text, 13, FontWeights.SemiBold, primary ? Brushes.White : Text));
-        return Plain(new Border
-        {
-            Child = row, Padding = new Thickness(14, 7, 14, 7), CornerRadius = new CornerRadius(16),
-            Background = primary ? Coral : Fill, BorderBrush = primary ? Brushes.Transparent : Border, BorderThickness = new Thickness(1),
-        }, click);
+        b.MouseEnter += (_, _) => { if (b.Background == normal) b.Background = FillHover; };
+        b.MouseLeave += (_, _) => { if (b.Background == FillHover) b.Background = normal; };
     }
 
-    /// Поле ввода в стиле Deskly: скруглённое, без системной синей рамки; в фокусе рамка коралловая
-    public static (Border box, TextBox input) Input(string placeholder = "")
+    /// Круглая кнопка питания: включено — коралловая, выключено — тёмная
+    public static Button Power(bool on, Action click, double size = 34)
+    {
+        var bg = new Border
+        {
+            Width = size, Height = size, CornerRadius = new CornerRadius(size / 2),
+            Background = on ? Coral : Fill, BorderBrush = on ? Brushes.Transparent : Border, BorderThickness = new Thickness(1),
+            Child = Icon("\uE7E8", size * 0.44, on ? Brushes.White : Text),
+        };
+        if (!on) Hover(bg, Fill);
+        return Plain(bg, click, on ? "Выключить" : "Включить");
+    }
+
+    /// Круглая тёмная кнопка со значком
+    public static Button Circle(string glyph, Action click, string? tip = null, double size = 34, Brush? iconColor = null)
+    {
+        var bg = new Border
+        {
+            Width = size, Height = size, CornerRadius = new CornerRadius(size / 2), Background = Fill,
+            BorderBrush = Border, BorderThickness = new Thickness(1), Child = Icon(glyph, size * 0.4, iconColor ?? Text),
+        };
+        Hover(bg, Fill);
+        return Plain(bg, click, tip);
+    }
+
+    /// Кнопка-капсула: основная — коралловая, второстепенная — тёмная
+    public static Button Pill(string text, Action click, bool primary = false, string? glyph = null, double height = 34)
+    {
+        // по центру — кнопка может быть растянута на всю ширину
+        var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        if (glyph != null) row.Children.Add(new Border { Margin = new Thickness(0, 0, 8, 0), Child = Icon(glyph, 14, primary ? Brushes.White : Coral) });
+        row.Children.Add(Label(text, 13, FontWeights.SemiBold, primary ? Brushes.White : Text));
+        var bg = new Border
+        {
+            Child = row, Height = height, Padding = new Thickness(16, 0, 16, 0), CornerRadius = new CornerRadius(height / 2),
+            Background = primary ? Coral : Fill, BorderBrush = primary ? Brushes.Transparent : Border, BorderThickness = new Thickness(1),
+        };
+        if (!primary) Hover(bg, Fill);
+        return Plain(bg, click);
+    }
+
+    /// Чип-сводка в шапке: «ОСВЕЩЕНИЕ / Горит 4»
+    public static Button Chip(string glyph, Brush tint, string caption, string value, Action click)
+    {
+        var text = new StackPanel { Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        text.Children.Add(Caps(caption, 9));
+        text.Children.Add(Label(value, 15, FontWeights.Bold));
+        var row = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        row.Children.Add(Icon(glyph, 17, tint));
+        row.Children.Add(text);
+        var bg = new Border
+        {
+            Child = row, Height = 44, Padding = new Thickness(14, 0, 18, 0), CornerRadius = new CornerRadius(22),
+            Background = Fill, BorderBrush = Border, BorderThickness = new Thickness(1),
+        };
+        Hover(bg, Fill);
+        return Plain(bg, click);
+    }
+
+    /// Поле ввода: скруглённое, без системной синей рамки; в фокусе рамка коралловая
+    public static (Border box, TextBox input) Input(string placeholder = "", string text = "")
     {
         var input = new TextBox
         {
-            Background = Brushes.Transparent, Foreground = Text, CaretBrush = Coral, BorderThickness = new Thickness(0),
+            Text = text, Background = Brushes.Transparent, Foreground = Text, CaretBrush = Coral, BorderThickness = new Thickness(0),
             FontFamily = Font, FontSize = 14, VerticalContentAlignment = VerticalAlignment.Center,
-            SelectionBrush = Coral, FocusVisualStyle = null,
+            SelectionBrush = Coral, FocusVisualStyle = null, Padding = new Thickness(0),
         };
         var hint = new TextBlock
         {
             Text = placeholder, Foreground = Secondary, FontFamily = Font, FontSize = 14, IsHitTestVisible = false,
             VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(2, 0, 0, 0),
+            Visibility = text.Length == 0 ? Visibility.Visible : Visibility.Collapsed,
         };
         var grid = new Grid();
         grid.Children.Add(hint); grid.Children.Add(input);
         var box = new Border
         {
-            Child = grid, Background = Card, CornerRadius = new CornerRadius(12), BorderBrush = Border,
+            Child = grid, Background = Fill, CornerRadius = new CornerRadius(12), BorderBrush = Border,
             BorderThickness = new Thickness(1), Padding = new Thickness(12, 9, 12, 9), Cursor = Cursors.IBeam,
         };
         input.TextChanged += (_, _) => hint.Visibility = input.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -126,25 +182,77 @@ public static class Ui
         return (box, input);
     }
 
-    /// Горизонтальная полоса яркости цветом света; тянуть мышью
-    public static FrameworkElement BrightnessBar(double level, Color color, Action<int> commit, double height = 8)
+    /// Выпадающий список: капсула с выбранным значением и стрелкой, список — тёмная карточка
+    public static FrameworkElement Dropdown(IList<(string Id, string Title)> options, string? selected, Action<string> pick, double width = 220)
     {
-        var track = new Grid { Height = height, Cursor = Cursors.Hand, Background = Brushes.Transparent };
+        var current = options.FirstOrDefault(o => o.Id == selected).Title ?? "Не выбрано";
+        var row = new DockPanel();
+        var chevron = Icon("\uE70D", 10, Secondary); DockPanel.SetDock(chevron, Dock.Right); row.Children.Add(chevron);
+        row.Children.Add(Label(current, 13, FontWeights.Medium));
+        var bg = new Border
+        {
+            Child = row, Width = width, Height = 32, Padding = new Thickness(12, 0, 12, 0), CornerRadius = new CornerRadius(10),
+            Background = Fill, BorderBrush = Border, BorderThickness = new Thickness(1),
+        };
+        Hover(bg, Fill);
+        var list = new StackPanel { Margin = new Thickness(6) };
+        var popup = new Popup
+        {
+            PlacementTarget = bg, Placement = PlacementMode.Bottom, StaysOpen = false, AllowsTransparency = true, VerticalOffset = 4,
+            Child = new Border
+            {
+                Child = new ScrollViewer { Content = list, MaxHeight = 320, VerticalScrollBarVisibility = ScrollBarVisibility.Auto },
+                Background = B(0x22, 0x22, 0x23), CornerRadius = new CornerRadius(12), BorderBrush = Border, BorderThickness = new Thickness(1),
+                MinWidth = width, Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 24, Opacity = 0.5, ShadowDepth = 6 },
+            },
+        };
+        foreach (var (id, title) in options)
+        {
+            var isSel = id == selected;
+            var item = new DockPanel();
+            if (isSel) { var check = Icon("\uE73E", 12, Coral); DockPanel.SetDock(check, Dock.Right); item.Children.Add(check); }
+            item.Children.Add(Label(title, 13, isSel ? FontWeights.SemiBold : FontWeights.Normal));
+            var ib = new Border { Child = item, Height = 32, Padding = new Thickness(10, 0, 10, 0), CornerRadius = new CornerRadius(8), Background = Brushes.Transparent };
+            ib.MouseEnter += (_, _) => ib.Background = FillHover;
+            ib.MouseLeave += (_, _) => ib.Background = Brushes.Transparent;
+            list.Children.Add(Plain(ib, () => { popup.IsOpen = false; pick(id); }));
+        }
+        var grid = new Grid();
+        grid.Children.Add(Plain(bg, () => popup.IsOpen = !popup.IsOpen));
+        grid.Children.Add(popup);
+        return grid;
+    }
+
+    /// Горизонтальная полоса яркости цветом света; тянуть мышью. Большая — со значком солнца.
+    public static FrameworkElement BrightnessBar(double level, Color color, Action<int> commit, double height = 6, Action<int>? live = null)
+    {
+        var track = new Grid { Height = height, Cursor = Cursors.Hand, Background = Brushes.Transparent, Tag = "slider" };
         var bg = new Border { CornerRadius = new CornerRadius(height / 2), Background = Fill };
         var fill = new Border { CornerRadius = new CornerRadius(height / 2), Background = new SolidColorBrush(color), HorizontalAlignment = HorizontalAlignment.Left };
         track.Children.Add(bg); track.Children.Add(fill);
+        TextBlock? sun = null;
+        if (height >= 30)
+        {
+            sun = Icon("\uE706", 16, Brushes.White);
+            sun.HorizontalAlignment = HorizontalAlignment.Left; sun.Margin = new Thickness(16, 0, 0, 0);
+            track.Children.Add(sun);
+        }
         double current = level;
-        void Draw() => fill.Width = Math.Max(current > 0 ? height : 0, track.ActualWidth * current / 100);
+        void Draw()
+        {
+            fill.Width = Math.Max(current > 0 ? height : 0, track.ActualWidth * current / 100);
+            if (sun != null) sun.Foreground = current > 12 ? Brushes.White : Secondary;
+        }
         track.SizeChanged += (_, _) => Draw();
         double Pos(MouseEventArgs e) { var v = e.GetPosition(track).X / Math.Max(1, track.ActualWidth) * 100; v = Math.Clamp(Math.Round(v), 0, 100); return v >= 95 ? 100 : v; }
-        track.MouseLeftButtonDown += (_, e) => { track.CaptureMouse(); current = Pos(e); Draw(); };
-        track.MouseMove += (_, e) => { if (track.IsMouseCaptured) { current = Pos(e); Draw(); } };
-        track.MouseLeftButtonUp += (_, e) => { if (!track.IsMouseCaptured) return; track.ReleaseMouseCapture(); commit((int)current); };
+        track.MouseLeftButtonDown += (_, e) => { track.CaptureMouse(); current = Pos(e); Draw(); live?.Invoke((int)current); e.Handled = true; };
+        track.MouseMove += (_, e) => { if (track.IsMouseCaptured) { current = Pos(e); Draw(); live?.Invoke((int)current); } };
+        track.MouseLeftButtonUp += (_, e) => { if (!track.IsMouseCaptured) return; track.ReleaseMouseCapture(); commit((int)current); e.Handled = true; };
         return track;
     }
 
     /// Полоса выбора: спектр цветов или белый от тёплого к холодному
-    public static FrameworkElement Spectrum(bool hue, Action<Color> pickColor, Action<int>? pickKelvin = null)
+    public static FrameworkElement Spectrum(bool hue, Action<Color> pickColor, Action<int>? pickKelvin = null, double height = 36, bool caption = true)
     {
         var stops = new GradientStopCollection();
         if (hue) for (int h = 0; h <= 360; h += 30) stops.Add(new GradientStop(Palette.FromHsv(h, 0.9, 1), h / 360.0));
@@ -157,7 +265,7 @@ public static class Ui
         }
         var bar = new Border
         {
-            Height = 22, CornerRadius = new CornerRadius(11), Cursor = Cursors.Hand,
+            Height = height, CornerRadius = new CornerRadius(height / 2), Cursor = Cursors.Hand, Tag = "slider",
             Background = new LinearGradientBrush(stops, new Point(0, 0), new Point(1, 0)),
         };
         bar.MouseLeftButtonUp += (_, e) =>
@@ -165,34 +273,158 @@ public static class Ui
             var p = Math.Clamp(e.GetPosition(bar).X / Math.Max(1, bar.ActualWidth), 0, 1);
             if (hue) pickColor(Palette.FromHsv(p * 360, 0.9, 1));
             else pickKelvin?.Invoke(1700 + (int)(p * 4800));
+            e.Handled = true;
         };
+        if (!caption) return bar;
         var box = new StackPanel();
-        box.Children.Add(Caps(hue ? "Цвет" : "Белый"));
+        var cap = Caps(hue ? "Цвет" : "Белый"); cap.Margin = new Thickness(0, 0, 0, 10);
+        box.Children.Add(cap);
         box.Children.Add(bar);
         return box;
     }
 
-    /// Ряд любимых цветов
-    public static FrameworkElement Favorites(IEnumerable<int> colors, Action<Color> pick, double size = 30)
+    /// Ряд любимых цветов; справа — карандаш для правки набора
+    public static FrameworkElement Favorites(IEnumerable<int> colors, Action<Color> pick, double size = 36, Action? edit = null, double gap = 10)
     {
         var row = new StackPanel { Orientation = Orientation.Horizontal };
         foreach (var rgb in colors)
         {
             var c = Palette.FromRgb(rgb);
-            row.Children.Add(Plain(new Ellipse
-            {
-                Width = size, Height = size, Fill = new SolidColorBrush(c), Margin = new Thickness(0, 0, 10, 0),
-                Stroke = Border, StrokeThickness = 1,
-            }, () => pick(c)));
+            var dot = new Ellipse { Width = size, Height = size, Fill = new SolidColorBrush(c), Stroke = Border, StrokeThickness = 1 };
+            var b = Plain(dot, () => pick(c), "#" + rgb.ToString("X6"));
+            b.Margin = new Thickness(0, 0, gap, 0);
+            row.Children.Add(b);
         }
+        if (edit != null) row.Children.Add(Circle("\uE70F", edit, "Изменить набор", size));
         return row;
     }
 
     /// Переключатель-«тумблер»
     public static FrameworkElement Switch(bool on, Action<bool> changed)
     {
-        var knob = new Ellipse { Width = 18, Height = 18, Fill = Brushes.White, HorizontalAlignment = on ? HorizontalAlignment.Right : HorizontalAlignment.Left, Margin = new Thickness(3) };
-        var track = new Border { Width = 44, Height = 24, CornerRadius = new CornerRadius(12), Background = on ? Coral : Fill, Child = knob };
+        var knob = new Ellipse { Width = 20, Height = 20, Fill = Brushes.White, HorizontalAlignment = on ? HorizontalAlignment.Right : HorizontalAlignment.Left, Margin = new Thickness(3) };
+        var track = new Border { Width = 46, Height = 26, CornerRadius = new CornerRadius(13), Background = on ? Coral : FillHover, Child = knob, VerticalAlignment = VerticalAlignment.Center };
         return Plain(track, () => changed(!on));
+    }
+
+    // MARK: настройки — карточки со строками, как на Mac
+
+    /// Заголовок раздела: значок и прописные
+    public static FrameworkElement SectionHeader(string glyph, string title)
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(4, 0, 0, 10) };
+        row.Children.Add(Icon(glyph, 13, Secondary));
+        var t = Caps(title, 11); t.Margin = new Thickness(9, 0, 0, 0);
+        row.Children.Add(t);
+        return row;
+    }
+
+    /// Карточка раздела: строки через тонкие разделители
+    public static Border Group(params UIElement[] rows)
+    {
+        var s = new StackPanel();
+        for (int i = 0; i < rows.Length; i++)
+        {
+            if (i > 0) s.Children.Add(new Border { Height = 1, Background = Separator, Margin = new Thickness(16, 0, 0, 0) });
+            s.Children.Add(rows[i]);
+        }
+        return new Border
+        {
+            Child = s, Background = Card, CornerRadius = new CornerRadius(14), BorderBrush = Border, BorderThickness = new Thickness(1),
+            Margin = new Thickness(0, 0, 0, 26), ClipToBounds = true,
+        };
+    }
+
+    /// Строка настроек: слева значок и название, справа — элемент
+    public static FrameworkElement Row(string title, UIElement? right = null, string? glyph = null, Action? click = null, string? detail = null)
+    {
+        var d = new DockPanel { MinHeight = 50, Margin = new Thickness(16, 0, 14, 0), LastChildFill = true };
+        if (click != null && right == null) right = Icon("\uE76C", 11, Secondary);
+        if (right != null)
+        {
+            if (right is FrameworkElement fe) fe.VerticalAlignment = VerticalAlignment.Center;
+            DockPanel.SetDock(right, Dock.Right); d.Children.Add(right);
+        }
+        if (glyph != null)
+        {
+            var ic = Icon(glyph, 15, Coral); ic.Width = 22; ic.Margin = new Thickness(0, 0, 12, 0);
+            DockPanel.SetDock(ic, Dock.Left); d.Children.Add(ic);
+        }
+        var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 10, 12, 10) };
+        text.Children.Add(Label(title, 14, FontWeights.SemiBold));
+        if (detail != null) text.Children.Add(Wrap(detail, 12));
+        d.Children.Add(text);
+        if (click == null) return d;
+        var bg = new Border { Child = d, Background = Brushes.Transparent, Cursor = Cursors.Hand };
+        bg.MouseEnter += (_, _) => bg.Background = Fill;
+        bg.MouseLeave += (_, _) => bg.Background = Brushes.Transparent;
+        return Plain(bg, click);
+    }
+
+    public static TextBlock Value(string text) => Label(text, 13, null, Secondary);
+
+    /// Дуга-кольцо: доля от верха по часовой
+    public static Shape Arc(double size, double fraction, Color color, double thickness = 5)
+    {
+        fraction = Math.Clamp(fraction, 0.02, 0.999);
+        double r = size / 2 - thickness / 2, c = size / 2, a = fraction * 2 * Math.PI;
+        var fig = new PathFigure { StartPoint = new Point(c, c - r) };
+        fig.Segments.Add(new ArcSegment(new Point(c + r * Math.Sin(a), c - r * Math.Cos(a)), new Size(r, r), 0, fraction > 0.5, SweepDirection.Clockwise, true));
+        var geo = new PathGeometry(); geo.Figures.Add(fig);
+        return new Path { Data = geo, Stroke = new SolidColorBrush(color), StrokeThickness = thickness, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round };
+    }
+
+    // MARK: окна
+
+    [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
+
+    /// Тёмный заголовок окна (Windows 10/11) — без белой полосы над чёрным приложением
+    public static void DarkTitleBar(Window w)
+    {
+        void Apply()
+        {
+            var h = new WindowInteropHelper(w).Handle;
+            if (h == IntPtr.Zero) return;
+            int on = 1;
+            DwmSetWindowAttribute(h, 20, ref on, sizeof(int));          // тёмный режим
+            int caption = 0x000D0D0D;                                  // цвет полосы заголовка (COLORREF, BGR)
+            DwmSetWindowAttribute(h, 35, ref caption, sizeof(int));
+            int text = 0x00F7F5F5;
+            DwmSetWindowAttribute(h, 36, ref text, sizeof(int));
+        }
+        if (new WindowInteropHelper(w).Handle != IntPtr.Zero) Apply();
+        else w.SourceInitialized += (_, _) => Apply();
+    }
+}
+
+/// Сетка плиток, как на Mac: колонки растягиваются на всю ширину, число колонок — по ширине окна
+public sealed class TileGrid : Panel
+{
+    public double MinTile { get; set; } = 270;
+    public double Gap { get; set; } = 16;
+    public double TileHeight { get; set; } = 150;
+
+    int Columns(double width) => Math.Max(1, (int)((width + Gap) / (MinTile + Gap)));
+
+    protected override Size MeasureOverride(Size available)
+    {
+        var w = double.IsInfinity(available.Width) ? MinTile * 3 + Gap * 2 : available.Width;
+        var cols = Columns(w);
+        var tw = (w - Gap * (cols - 1)) / cols;
+        foreach (UIElement c in InternalChildren) c.Measure(new Size(tw, TileHeight));
+        var rows = (InternalChildren.Count + cols - 1) / cols;
+        return new Size(w, rows == 0 ? 0 : rows * TileHeight + (rows - 1) * Gap);
+    }
+
+    protected override Size ArrangeOverride(Size final)
+    {
+        var cols = Columns(final.Width);
+        var tw = (final.Width - Gap * (cols - 1)) / cols;
+        for (int i = 0; i < InternalChildren.Count; i++)
+        {
+            int r = i / cols, c = i % cols;
+            InternalChildren[i].Arrange(new Rect(c * (tw + Gap), r * (TileHeight + Gap), tw, TileHeight));
+        }
+        return final;
     }
 }

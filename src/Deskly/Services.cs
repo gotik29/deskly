@@ -37,6 +37,32 @@ public static class Palette
     public static int ToRgb(Color c) => (c.R << 16) | (c.G << 8) | c.B;
     public static Color FromRgb(int rgb) => Color.FromRgb((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);
 
+    /// Цвета сцены — для значка в списке сцен (как на Mac)
+    public static Color[] SceneColors(string id)
+    {
+        static Color c(int v) => FromRgb(v);
+        return id switch
+        {
+            "northern" => new[] { c(0x2EF2A0), c(0x1FC8F0), c(0x8B5CF6) },
+            "romance" => new[] { c(0xFF4F8B), c(0xE0245E), c(0xB14CF0) },
+            "fire" or "candle" => new[] { c(0xFF3B1F), c(0xFF8A1F), c(0xFFC93C) },
+            "lava_lamp" => new[] { c(0x9B30FF), c(0xFF2E9A), c(0xFF7A1A) },
+            "night" => new[] { c(0x3B2FD9), c(0x1E3A8A), c(0x6D4AFF) },
+            "reading" => new[] { c(0xFFE7B8), c(0xFFF4DE) },
+            "rainbow" or "party" or "equalizer" or "gaming" => new[] { c(0xFF3B30), c(0xFFD60A), c(0x30D158), c(0x0A84FF), c(0xBF5AF2) },
+            "breath" => new[] { c(0x5AC8FA), c(0x7AA7FF) },
+            "pulse" => new[] { c(0xFF2D55), c(0xFF6B8A) },
+            "pendulum" => new[] { c(0x3F7BFF), c(0xA55CFF) },
+            "summer" => new[] { c(0xFFD60A), c(0xFF9F0A), c(0x30D158) },
+            "christmas_tree" => new[] { c(0x30D158), c(0xFF3B30), c(0xFFD60A) },
+            "miracle" => new[] { c(0xB45CFF), c(0x4F7BFF), c(0xFF5CC8) },
+            "christmas" => new[] { c(0xFF3B30), c(0xFFFFFF), c(0x30D158) },
+            "jungle" => new[] { c(0x30D158), c(0x9BE15D) },
+            "ocean" or "sea" => new[] { c(0x0A84FF), c(0x40E0D0) },
+            _ => new[] { Scene(id) },
+        };
+    }
+
     /// Главный цвет сцены лампы (Яндекс цвета сцен не отдаёт — подобраны по названиям)
     public static Color Scene(string id) => id switch
     {
@@ -48,6 +74,13 @@ public static class Palette
         "reading" => Color.FromRgb(0xFF, 0xE7, 0xB8),
         "miracle" => Color.FromRgb(0xB4, 0x5C, 0xFF),
         "ocean" or "sea" => Color.FromRgb(0x0A, 0x84, 0xFF),
+        "rainbow" or "party" or "equalizer" or "gaming" => Color.FromRgb(0xFF, 0x3B, 0x30),
+        "breath" => Color.FromRgb(0x5A, 0xC8, 0xFA),
+        "pulse" => Color.FromRgb(0xFF, 0x2D, 0x55),
+        "pendulum" => Color.FromRgb(0x3F, 0x7B, 0xFF),
+        "summer" => Color.FromRgb(0xFF, 0xD6, 0x0A),
+        "christmas_tree" or "jungle" => Color.FromRgb(0x30, 0xD1, 0x58),
+        "christmas" => Color.FromRgb(0xFF, 0x3B, 0x30),
         _ => Color.FromRgb(0xB4, 0x5C, 0xFF),
     };
 }
@@ -63,6 +96,15 @@ public sealed class Settings
     public List<int> FavoriteColors { get; set; } = new() { 0x8B5CF6, 0x2F7BFF, 0xFF6B4A, 0xFF4FA3 };
     public string? YeelightHost { get; set; }
     public string? BarDeviceId { get; set; }
+    /// Порядок комнат: Яндекс отдаёт их каждый раз по-разному — запоминаем свой
+    public List<string> RoomOrder { get; set; } = new();
+    public List<string> FavoriteIds { get; set; } = new();
+    /// «Один цвет»: пусто — все лампы
+    public List<string> OneColorIds { get; set; } = new();
+    public bool OneColorBacklight { get; set; } = true;
+    /// Задняя подсветка лампы на мониторе повторяет «Лампу» на столе
+    public bool LampSync { get; set; }
+    public string? SyncLampId { get; set; }
 
     static string Dir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Deskly");
     static string FilePath => Path.Combine(Dir, "settings.json");
@@ -142,6 +184,14 @@ public sealed class YandexApi
         if (text.Contains("\"ERROR\"")) throw new Exception(Human(text));
     }
 
+    /// Одно устройство (для синхронизации с «Лампой» — дешевле, чем весь дом)
+    public async Task<Deskly.Device?> GetDevice(string id)
+    {
+        using var resp = await Http.SendAsync(Req(HttpMethod.Get, $"devices/{id}"));
+        if (!resp.IsSuccessStatusCode) return null;
+        return JsonSerializer.Deserialize<Deskly.Device>(await resp.Content.ReadAsStringAsync());
+    }
+
     public async Task RunScenario(string id)
     {
         using var resp = await Http.SendAsync(Req(HttpMethod.Post, $"scenarios/{id}/actions", new { }));
@@ -152,6 +202,9 @@ public sealed class YandexApi
     public static object Brightness(int v) => new { type = Cap.Range, state = new { instance = "brightness", value = Math.Clamp(v, 1, 100) } };
     public static object Temperature(int k) => new { type = Cap.Color, state = new { instance = "temperature_k", value = k } };
     public static object Rgb(int rgb) => new { type = Cap.Color, state = new { instance = "rgb", value = rgb } };
+    public static object Scene(string id) => new { type = Cap.Color, state = new { instance = "scene", value = id } };
+    public static object Mode(string instance, string value) => new { type = Cap.Mode, state = new { instance, value } };
+    public static object TargetTemp(int t) => new { type = Cap.Range, state = new { instance = "temperature", value = t } };
     public static object Hsv(int h, int s, int v) => new { type = Cap.Color, state = new { instance = "hsv", value = new { h, s, v } } };
 
     /// Цвет по модели лампы: rgb или hsv
@@ -172,109 +225,3 @@ public sealed class YandexApi
     }
 }
 
-/// Лампы Yeelight напрямую по домашней сети (LAN Control, TCP 55443).
-/// Лампа пускает всего 2–3 соединения и 60 команд на соединение — подключаемся бережно,
-/// одна команда — одно короткое соединение, не чаще нужного.
-public sealed class Yeelight
-{
-    readonly Settings settings;
-    public Yeelight(Settings s) => settings = s;
-
-    public bool BgOn { get; private set; }
-    public int BgBright { get; private set; } = 100;
-    public int BgRgb { get; private set; } = 0xFF6B4A;
-    public bool MainOn { get; private set; }
-    public int MainBright { get; private set; } = 100;
-    public bool Reachable { get; private set; }
-
-    public Color BgColor => Palette.FromRgb(BgRgb);
-
-    /// Поиск лампы: SSDP 239.255.255.250:1982, «ST: wifi_bulb»
-    public async Task<string?> Discover()
-    {
-        try
-        {
-            using var udp = new UdpClient(0);
-            var msg = Encoding.ASCII.GetBytes("M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1982\r\nMAN: \"ssdp:discover\"\r\nST: wifi_bulb\r\n\r\n");
-            var end = DateTime.Now.AddSeconds(4);
-            while (DateTime.Now < end)
-            {
-                await udp.SendAsync(msg, msg.Length, "239.255.255.250", 1982);
-                var recv = udp.ReceiveAsync();
-                if (await Task.WhenAny(recv, Task.Delay(600)) == recv)
-                {
-                    var text = Encoding.ASCII.GetString(recv.Result.Buffer);
-                    // лампа с задней подсветкой (Light Bar Pro) — модель lamp15 или умеет bg_set_rgb
-                    if (text.Contains("lamp15") || text.Contains("bg_set_rgb"))
-                        return recv.Result.RemoteEndPoint.Address.ToString();
-                }
-            }
-        }
-        catch { }
-        return null;
-    }
-
-    async Task<JsonNode?> Call(string method, params object[] args)
-    {
-        var host = settings.YeelightHost;
-        if (string.IsNullOrEmpty(host))
-        {
-            host = await Discover();
-            if (host == null) { Reachable = false; return null; }
-            settings.YeelightHost = host; settings.Save();
-        }
-        try
-        {
-            using var tcp = new TcpClient();
-            var connect = tcp.ConnectAsync(host, 55443);
-            if (await Task.WhenAny(connect, Task.Delay(3000)) != connect) throw new TimeoutException();
-            var stream = tcp.GetStream();
-            var line = JsonSerializer.Serialize(new { id = 1, method, @params = args }) + "\r\n";
-            var bytes = Encoding.UTF8.GetBytes(line);
-            await stream.WriteAsync(bytes);
-            var buf = new byte[4096];
-            var sb = new StringBuilder();
-            var deadline = DateTime.Now.AddSeconds(3);
-            while (DateTime.Now < deadline)
-            {
-                var read = stream.ReadAsync(buf);
-                if (await Task.WhenAny(read.AsTask(), Task.Delay(500)) != read.AsTask()) continue;
-                if (read.Result == 0) break;
-                sb.Append(Encoding.UTF8.GetString(buf, 0, read.Result));
-                foreach (var l in sb.ToString().Split('\n'))
-                {
-                    var node = l.Trim().Length > 0 ? JsonNode.Parse(l) : null;
-                    if (node?["id"]?.GetValue<int>() == 1) { Reachable = true; return node["result"]; }
-                }
-            }
-        }
-        catch
-        {
-            // адрес мог смениться — в следующий раз поищем заново
-            settings.YeelightHost = null;
-        }
-        Reachable = false;
-        return null;
-    }
-
-    public async Task Refresh()
-    {
-        var r = await Call("get_prop", "main_power", "bright", "bg_power", "bg_bright", "bg_rgb");
-        if (r is not JsonArray a || a.Count < 5) return;
-        MainOn = a[0]?.ToString() == "on";
-        MainBright = int.TryParse(a[1]?.ToString(), out var b) ? b : MainBright;
-        BgOn = a[2]?.ToString() == "on";
-        BgBright = int.TryParse(a[3]?.ToString(), out var bb) ? bb : BgBright;
-        BgRgb = int.TryParse(a[4]?.ToString(), out var rgb) ? rgb : BgRgb;
-    }
-
-    public async Task SetBackPower(bool on) { if (await Call("bg_set_power", on ? "on" : "off", "smooth", 300) != null) BgOn = on; }
-    public async Task SetMainPower(bool on) { if (await Call("set_power", on ? "on" : "off", "smooth", 300) != null) MainOn = on; }
-    public async Task SetBackBright(int v) { if (await Call("bg_set_bright", Math.Clamp(v, 1, 100), "smooth", 300) != null) BgBright = v; }
-    public async Task SetBackRgb(int rgb)
-    {
-        if (!BgOn) await SetBackPower(true);
-        if (await Call("bg_set_rgb", Math.Max(1, rgb), "smooth", 300) != null) BgRgb = rgb;
-    }
-    public async Task SetBackKelvin(int k) { if (!BgOn) await SetBackPower(true); await Call("bg_set_ct_abx", Math.Clamp(k, 1700, 6500), "smooth", 300); }
-}
