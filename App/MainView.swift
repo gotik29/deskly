@@ -31,7 +31,8 @@ struct MainView: View {
                         // своя «стеклянная» панель: системное стекло в неактивном окне светлеет и сереет,
                         // а эта одинаковая всегда — тёмная заливка и тонкий блик по краю
                         .background(SidebarGlass())
-                        .padding(8)
+                        // панель начинается ниже кнопок окна (закрыть/свернуть/развернуть) — они над ней, не на краю
+                        .padding(.horizontal, 8).padding(.bottom, 8).padding(.top, 38)
                     content.frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
@@ -53,7 +54,7 @@ struct MainView: View {
                     Text("свет и рабочее место").font(.system(size: 11)).foregroundStyle(.secondary)
                 }
             }
-            .padding(.horizontal, 16).padding(.top, 44).padding(.bottom, 18)
+            .padding(.horizontal, 16).padding(.top, 18).padding(.bottom, 18)
 
             scroller {
                 VStack(alignment: .leading, spacing: 2) {
