@@ -105,6 +105,8 @@ public sealed class Settings
     /// Задняя подсветка лампы на мониторе повторяет «Лампу» на столе
     public bool LampSync { get; set; }
     public string? SyncLampId { get; set; }
+    /// Экран для «Цвета экрана сзади» (имя устройства Windows, \\.\DISPLAY1)
+    public string? ScreenSyncDisplay { get; set; }
 
     static string Dir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Deskly");
     static string FilePath => Path.Combine(Dir, "settings.json");

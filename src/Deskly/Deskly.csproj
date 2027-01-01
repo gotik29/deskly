@@ -10,7 +10,7 @@
     <ApplicationIcon>app.ico</ApplicationIcon>
     <AssemblyName>Deskly</AssemblyName>
     <RootNamespace>Deskly</RootNamespace>
-    <Version>0.2.0</Version>
+    <Version>0.3.0</Version>
     <Product>Deskly</Product>
     <Company>gotik29</Company>
     <Description>Deskly — хаб для света: Умный дом Яндекса и лампы Yeelight</Description>

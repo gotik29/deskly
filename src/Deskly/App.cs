@@ -42,6 +42,7 @@ public sealed class App : Application
             ContextMenuStrip = new Forms.ContextMenuStrip(),
         };
         tray.ContextMenuStrip.Items.Add("Открыть Deskly", null, (_, _) => ShowMain());
+        tray.ContextMenuStrip.Items.Add("Цвета экрана сзади вкл/выкл", null, (_, _) => ScreenSync.Shared.Toggle());
         tray.ContextMenuStrip.Items.Add("Виджет на рабочем столе", null, (_, _) =>
         {
             home.Settings.ShowWidget = !home.Settings.ShowWidget; home.Settings.Save(); ApplyWidget();

@@ -142,9 +142,16 @@ public sealed class LightPanel : PanelWindow
         {
             body.Children.Add(Ui.BrightnessBar(lamp.BgOn ? lamp.BgBright : 0, lamp.BgColor,
                 v => { if (v < 1) lamp.SetBackPower(false); else lamp.SetBackBright(v); }, 52, v => value.Text = v < 1 ? "Выключено" : $"{v}%"));
-            Section(body, "Любимые", Ui.Favorites(home.Settings.FavoriteColors, c => lamp.SetBackRgb(Palette.ToRgb(c)), 38, EditColors, 9));
-            Section(body, "Белый", Ui.Spectrum(false, _ => { }, k => lamp.SetBackKelvin(k), 36, false));
-            Section(body, "Цвет", Ui.Spectrum(true, c => lamp.SetBackRgb(Palette.ToRgb(c)), null, 36, false));
+            var screen = new DockPanel { Margin = new Thickness(0, 18, 0, 0) };
+            var sw = Ui.Switch(ScreenSync.Shared.Enabled, _ => ScreenSync.Shared.Toggle()); DockPanel.SetDock(sw, Dock.Right); screen.Children.Add(sw);
+            var st = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            st.Children.Add(Ui.Label("Цвета экрана", 14, FontWeights.SemiBold));
+            st.Children.Add(Ui.Label(ScreenSync.Screens().FirstOrDefault(x => x.Id == ScreenSync.Shared.ScreenId).Title ?? "", 11.5, null, Ui.Secondary));
+            screen.Children.Add(st);
+            body.Children.Add(screen);
+            Section(body, "Любимые", Ui.Favorites(home.Settings.FavoriteColors, c => { ScreenSync.Shared.Stop(); lamp.SetBackRgb(Palette.ToRgb(c)); }, 38, EditColors, 9));
+            Section(body, "Белый", Ui.Spectrum(false, _ => { }, k => { ScreenSync.Shared.Stop(); lamp.SetBackKelvin(k); }, 36, false));
+            Section(body, "Цвет", Ui.Spectrum(true, c => { ScreenSync.Shared.Stop(); lamp.SetBackRgb(Palette.ToRgb(c)); }, null, 36, false));
         }
         else
         {

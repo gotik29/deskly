@@ -1,0 +1,181 @@
+using System.Runtime.InteropServices;
+using Forms = System.Windows.Forms;
+
+namespace Deskly;
+
+/// Цвета экрана на задней подсветке лампы на мониторе — как на Mac.
+///
+/// Экран 6 раз в секунду уменьшается до 48×27 точек (GDI StretchBlt с усреднением — почти
+/// не грузит процессор), из них берётся средний цвет: яркие и насыщенные точки весят больше
+/// серых, иначе всё сливается в бежевый. Лампе — не чаще раза в секунду и только при заметной
+/// смене цвета: 60 команд в минуту — её лимит на соединение, а короткий переход (300 мс)
+/// оставляет паузу, чтобы пульт лампы продолжал работать.
+public sealed class ScreenSync
+{
+    public static ScreenSync Shared { get; } = new();
+
+    public bool Enabled { get; private set; }
+
+    Yeelight Lamp => Home.Shared.Lamp;
+    Settings Settings => Home.Shared.Settings;
+    CancellationTokenSource? run;
+    (bool On, int Rgb, int Bright, bool ColorMode, int Ct)? saved;
+    double r, g, b;
+    int sentRgb = -1;
+    DateTime lastSent = DateTime.MinValue;
+
+    /// Экраны: (имя устройства, подпись)
+    ScreenSync()
+    {
+        Lamp.BackPowerOff += () => Home.Shared.NotifyUi();
+        Lamp.BackPowerOff += () => System.Windows.Application.Current?.Dispatcher.InvokeAsync(() => Stop(byRemote: true));
+    }
+
+    public static List<(string Id, string Title)> Screens() =>
+        Forms.Screen.AllScreens.Select((s, i) => (s.DeviceName,
+            $"Экран {i + 1}{(s.Primary ? " (основной)" : "")} · {s.Bounds.Width}×{s.Bounds.Height}")).ToList();
+
+    public string? ScreenId =>
+        Forms.Screen.AllScreens.FirstOrDefault(s => s.DeviceName == Settings.ScreenSyncDisplay)?.DeviceName
+        ?? Forms.Screen.PrimaryScreen?.DeviceName;
+
+    public void Toggle() { if (Enabled) Stop(); else Start(); }
+
+    public void Start()
+    {
+        if (Enabled || !Lamp.Reachable) return;
+        saved = (Lamp.BgOn, Lamp.BgRgb, Lamp.BgBright, Lamp.BgColorMode, Lamp.BgCt);
+        Enabled = true;
+        Lamp.ScreenSyncActive = true;
+        if (!Lamp.BgOn) Lamp.SetBackPower(true);
+        // на подсветке цвета экрана всегда на полной яркости
+        if (Lamp.BgBright != 100) Lamp.SetBackBright(100);
+        sentRgb = -1;
+        run = new CancellationTokenSource();
+        var ct = run.Token;
+        _ = Task.Run(() => Loop(ct));
+        Home.Shared.NotifyUi();
+    }
+
+    /// byRemote — заднюю часть выключили пультом: состояние «до» не возвращаем
+    public void Stop(bool byRemote = false)
+    {
+        if (!Enabled) return;
+        Enabled = false;
+        Lamp.ScreenSyncActive = false;
+        run?.Cancel(); run = null;
+        if (!byRemote && saved is { } s && Lamp.Reachable)
+            Lamp.ApplyBack(s.On, s.Bright, s.ColorMode ? s.Rgb : null, s.ColorMode ? null : s.Ct);
+        saved = null;
+        // синхронизация с «Лампой» перенесёт её цвет заново
+        Home.Shared.Resync();
+        Home.Shared.NotifyUi();
+    }
+
+    /// Сменили экран в настройках
+    public void SelectScreen(string id)
+    {
+        Settings.ScreenSyncDisplay = id; Settings.Save();
+        Home.Shared.NotifyUi();
+    }
+
+    async Task Loop(CancellationToken ct)
+    {
+        using var grabber = new Grabber();
+        while (!ct.IsCancellationRequested)
+        {
+            try
+            {
+                var screen = Forms.Screen.AllScreens.FirstOrDefault(s => s.DeviceName == ScreenId) ?? Forms.Screen.PrimaryScreen;
+                if (screen != null && grabber.Average(screen.Bounds) is { } c) Frame(c);
+            }
+            catch { /* экран заблокирован или сменился — пропускаем кадр */ }
+            try { await Task.Delay(160, ct); } catch { return; }
+        }
+    }
+
+    void Frame((double R, double G, double B) c)
+    {
+        if (!Enabled || !Lamp.Reachable) return;
+        // сглаживание: цвет меняется плавно, но успевает за сменой сцены
+        const double k = 0.45;
+        r += (c.R - r) * k; g += (c.G - g) * k; b += (c.B - b) * k;
+        // цвет — на полную насыщенность по самому яркому каналу
+        var mx = Math.Max(Math.Max(r, g), Math.Max(b, 0.001));
+        var rgb = ((int)(r / mx * 255) << 16) | ((int)(g / mx * 255) << 8) | (int)(b / mx * 255);
+        var now = DateTime.Now;
+        if (Distance(rgb, sentRgb) > 12 && (now - lastSent).TotalSeconds >= 1.05)
+        {
+            Lamp.SendScreenColor(rgb);
+            sentRgb = rgb; lastSent = now;
+        }
+    }
+
+    static int Distance(int a, int b2) => b2 < 0 ? int.MaxValue
+        : Math.Abs((a >> 16 & 255) - (b2 >> 16 & 255)) + Math.Abs((a >> 8 & 255) - (b2 >> 8 & 255)) + Math.Abs((a & 255) - (b2 & 255));
+
+    /// Снимок экрана в 48×27 через GDI и средний цвет
+    sealed class Grabber : IDisposable
+    {
+        const int W = 48, H = 27;
+        readonly IntPtr memDc, bitmap, old, bits;
+
+        public Grabber()
+        {
+            var screenDc = GetDC(IntPtr.Zero);
+            memDc = CreateCompatibleDC(screenDc);
+            var bmi = new BITMAPINFO { biSize = 40, biWidth = W, biHeight = -H, biPlanes = 1, biBitCount = 32 };
+            bitmap = CreateDIBSection(screenDc, ref bmi, 0, out bits, IntPtr.Zero, 0);
+            old = SelectObject(memDc, bitmap);
+            SetStretchBltMode(memDc, 4);   // HALFTONE — честное усреднение, а не выборка точек
+            ReleaseDC(IntPtr.Zero, screenDc);
+        }
+
+        public (double, double, double)? Average(System.Drawing.Rectangle area)
+        {
+            var screenDc = GetDC(IntPtr.Zero);
+            try
+            {
+                if (!StretchBlt(memDc, 0, 0, W, H, screenDc, area.X, area.Y, area.Width, area.Height, 0x00CC0020)) return null;
+            }
+            finally { ReleaseDC(IntPtr.Zero, screenDc); }
+            var px = new byte[W * H * 4];
+            Marshal.Copy(bits, px, 0, px.Length);
+            double sr = 0, sg = 0, sb = 0, sw = 0;
+            for (int i = 0; i < px.Length; i += 4)
+            {
+                double bl = px[i] / 255.0, gr = px[i + 1] / 255.0, rd = px[i + 2] / 255.0;
+                double mx = Math.Max(rd, Math.Max(gr, bl)), mn = Math.Min(rd, Math.Min(gr, bl));
+                var w = 0.05 + (mx - mn) * mx * 4;
+                sr += rd * w; sg += gr * w; sb += bl * w; sw += w;
+            }
+            return sw > 0 ? (sr / sw, sg / sw, sb / sw) : null;
+        }
+
+        public void Dispose()
+        {
+            SelectObject(memDc, old);
+            DeleteObject(bitmap);
+            DeleteDC(memDc);
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct BITMAPINFO
+        {
+            public int biSize, biWidth, biHeight;
+            public short biPlanes, biBitCount;
+            public int biCompression, biSizeImage, biXPelsPerMeter, biYPelsPerMeter, biClrUsed, biClrImportant;
+            public int bmiColors;
+        }
+
+        [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr hwnd);
+        [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr hwnd, IntPtr dc);
+        [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr dc);
+        [DllImport("gdi32.dll")] static extern IntPtr CreateDIBSection(IntPtr dc, ref BITMAPINFO bmi, uint usage, out IntPtr bits, IntPtr section, uint offset);
+        [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr dc, IntPtr obj);
+        [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr obj);
+        [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr dc);
+        [DllImport("gdi32.dll")] static extern int SetStretchBltMode(IntPtr dc, int mode);
+        [DllImport("gdi32.dll")] static extern bool StretchBlt(IntPtr dst, int x, int y, int w, int h, IntPtr src, int sx, int sy, int sw, int sh, uint rop);
+    }
+}

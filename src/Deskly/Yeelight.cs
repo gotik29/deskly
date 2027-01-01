@@ -31,6 +31,10 @@ public sealed class Yeelight
     public bool BgColorMode { get; private set; } = true;
     public bool Reachable { get; private set; }
     public bool Searching { get; private set; }
+    /// Идут цвета экрана: ответы лампы на смену цвета не перерисовывают окна каждую секунду
+    public bool ScreenSyncActive { get; set; }
+    /// Заднюю часть выключили (в приложении) — цвета экрана останавливаются
+    public event Action? BackPowerOff;
     public string? Host => settings.YeelightHost;
 
     public Color BgColor => BgColorMode ? Palette.FromRgb(BgRgb) : Palette.FromKelvin(BgCt);
@@ -174,6 +178,7 @@ public sealed class Yeelight
         if (o["method"]?.GetValue<string>() == "props" && o["params"] is JsonObject p)
         {
             Apply(p);
+            if (ScreenSyncActive && p.All(kv => kv.Key is "bg_rgb" or "bg_lmode" or "bg_bright" or "bg_hue" or "bg_sat")) return false;
             if (DateTime.Now > ownUntil) External?.Invoke(p);
             // прошивка иногда шлёт bg_power "on", когда заднюю выключили, — переспрашиваем
             if (p["bg_power"]?.ToString() == "on") _ = RecheckBack();
@@ -269,7 +274,21 @@ public sealed class Yeelight
         _ = Send("set_bright", v, "smooth", 300);
     }
 
-    public void SetBackPower(bool on) { BgOn = on; Changed?.Invoke(); _ = Send("bg_set_power", on ? "on" : "off", "smooth", 300); }
+    public void SetBackPower(bool on)
+    {
+        BgOn = on; Changed?.Invoke();
+        _ = Send("bg_set_power", on ? "on" : "off", "smooth", 300);
+        if (!on) BackPowerOff?.Invoke();
+    }
+
+    /// Цвет экрана: без перерисовки окон, короткий переход — пульт продолжает работать
+    public void SendScreenColor(int rgb)
+    {
+        BgRgb = Math.Max(1, rgb); BgColorMode = true;
+        // не через Send: иначе окно «свои команды» не закрывалось бы, и выключение пультом
+        // не считалось бы чужим — цвета экрана не останавливались бы
+        _ = Call("bg_set_rgb", new object[] { BgRgb, "smooth", 300 });
+    }
 
     public void SetBackBright(int v)
     {

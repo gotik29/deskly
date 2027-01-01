@@ -33,6 +33,8 @@ public sealed class Home
     }
 
     void Notify() => Changed?.Invoke();
+    /// Перерисовать окна (можно звать с любого потока)
+    public void NotifyUi() => ui.InvokeAsync(Notify);
 
     /// Поменяли настройки (набор цветов и т. п.) — сохранить и перерисовать окна
     public void SettingsChanged() { Settings.Save(); Notify(); }
@@ -274,7 +276,7 @@ public sealed class Home
     /// «Лампа» → задняя часть: раз в 4 с спрашиваем у Яндекса только её
     async Task SyncTick()
     {
-        if (!Settings.LampSync || !Lamp.Reachable || Api is not { } api || SyncLamp is not { } lamp || DateTime.Now < holdUntil) return;
+        if (!Settings.LampSync || !Lamp.Reachable || ScreenSync.Shared.Enabled || Api is not { } api || SyncLamp is not { } lamp || DateTime.Now < holdUntil) return;
         try
         {
             var d = await api.GetDevice(lamp.Id);
@@ -307,6 +309,8 @@ public sealed class Home
     /// Пульт лампы на мониторе → «Лампа»: вкл/выкл и яркость задней части повторяем через Яндекс
     void MirrorToLamp(JsonObject p)
     {
+        // заднюю часть выключили пультом — цвета экрана выключаются
+        if (p["bg_power"]?.ToString() == "off" && ScreenSync.Shared.Enabled) ScreenSync.Shared.Stop(byRemote: true);
         if (!Settings.LampSync || SyncLamp is not { } lamp) return;
         var actions = new List<object>();
         if (p["bg_power"] is { } pw) actions.Add(YandexApi.OnOff(pw.ToString() == "on"));
