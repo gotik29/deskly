@@ -124,9 +124,10 @@ public sealed class LightPanel : PanelWindow
         if (d.ColorModel != null && !isBar)
             Section(body, "Любимые", Ui.Favorites(home.Settings.FavoriteColors, c => _ = home.SetColor(d, c), 38, EditColors, 9));
         var st = on ? d.ColorCapability?.State : null;
-        double? whitePos = st?.Instance == "temperature_k" && st.Value is { ValueKind: System.Text.Json.JsonValueKind.Number } kv ? Ui.KelvinPosition((int)kv.GetDouble()) : null;
+        var (kMin, kMax) = d.TemperatureRange;
+        double? whitePos = st?.Instance == "temperature_k" && st.Value is { ValueKind: System.Text.Json.JsonValueKind.Number } kv ? Ui.KelvinPosition((int)kv.GetDouble(), kMin, kMax) : null;
         double? huePos = st?.Instance is "rgb" or "hsv" ? Ui.HuePosition(d.LightColor) : null;
-        if (d.HasWhite) Section(body, "Белый", Ui.Spectrum(false, _ => { }, k => _ = home.SetTemperature(d, k), 36, false, whitePos));
+        if (d.HasWhite) Section(body, "Белый", Ui.Spectrum(false, _ => { }, k => _ = home.SetTemperature(d, k), 36, false, whitePos, kMin, kMax));
         if (d.ColorModel != null && !isBar) Section(body, "Цвет", Ui.Spectrum(true, c => _ = home.SetColor(d, c), null, 36, false, huePos));
         row.Children.Add(main);
 

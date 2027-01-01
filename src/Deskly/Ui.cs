@@ -296,17 +296,16 @@ public static class Ui
 
     /// Полоса выбора: спектр цветов или белый от тёплого к холодному. Кольцо показывает текущий
     /// выбор (position 0…1, null — не показывать), тянется мышью; цвет применяется, когда отпустили.
-    public static FrameworkElement Spectrum(bool hue, Action<Color> pickColor, Action<int>? pickKelvin = null, double height = 36, bool caption = true, double? position = null)
+    public static FrameworkElement Spectrum(bool hue, Action<Color> pickColor, Action<int>? pickKelvin = null, double height = 36, bool caption = true, double? position = null, int kMin = 1700, int kMax = 6500)
     {
         var stops = new GradientStopCollection();
         if (hue) for (int h = 0; h <= 360; h += 30) stops.Add(new GradientStop(Palette.FromHsv(h, 0.9, 1), h / 360.0));
         else
         {
-            stops.Add(new GradientStop(Color.FromRgb(255, 158, 69), 0));
-            stops.Add(new GradientStop(Color.FromRgb(255, 214, 163), 0.35));
-            stops.Add(new GradientStop(Color.FromRgb(255, 247, 237), 0.65));
-            stops.Add(new GradientStop(Color.FromRgb(204, 224, 255), 1));
+            // градиент — по диапазону лампы: слева её самый тёплый белый, справа самый холодный
+            for (int i = 0; i <= 8; i++) stops.Add(new GradientStop(WhiteOf(kMin + (kMax - kMin) * i / 8.0), i / 8.0));
         }
+        int Kelvin(double pos) => (int)Math.Round(kMin + pos * (kMax - kMin));
         var grid = new Grid { Height = height, Cursor = Cursors.Hand, Tag = "slider", Background = Brushes.Transparent };
         grid.Children.Add(new Border
         {
@@ -327,7 +326,7 @@ public static class Ui
         {
             var w = grid.ActualWidth;
             ring.Margin = new Thickness(3 + Math.Clamp(p, 0, 1) * Math.Max(0, w - ringSize - 6), 0, 0, 0);
-            var c = hue ? Palette.FromHsv(p * 360, 0.9, 1) : Palette.FromKelvin(1700 + p * 4800);
+            var c = hue ? Palette.FromHsv(p * 360, 0.9, 1) : WhiteOf(Kelvin(p));
             ring.Fill = new SolidColorBrush(c);
         }
         grid.SizeChanged += (_, _) => Draw();
@@ -339,7 +338,7 @@ public static class Ui
             if (!grid.IsMouseCaptured) return;
             grid.ReleaseMouseCapture();
             if (hue) pickColor(Palette.FromHsv(p * 360, 0.9, 1));
-            else pickKelvin?.Invoke(1700 + (int)(p * 4800));
+            else pickKelvin?.Invoke(Kelvin(p));
             e.Handled = true;
         };
         if (!caption) return grid;
@@ -356,7 +355,26 @@ public static class Ui
         var sc = System.Drawing.Color.FromArgb(c.R, c.G, c.B);
         return sc.GetSaturation() < 0.2 ? null : sc.GetHue() / 360.0;
     }
-    public static double KelvinPosition(int k) => Math.Clamp((k - 1700) / 4800.0, 0, 1);
+    public static double KelvinPosition(int k, int kMin = 1700, int kMax = 6500) => Math.Clamp((k - kMin) / (double)Math.Max(1, kMax - kMin), 0, 1);
+
+    /// Цвет белого света для полосы: 1700 K — янтарный, 4000 K — нейтральный, 6500 K — голубоватый
+    static Color WhiteOf(double k)
+    {
+        (double K, Color C)[] pts =
+        {
+            (1700, Color.FromRgb(255, 146, 50)), (2700, Color.FromRgb(255, 190, 110)), (3500, Color.FromRgb(255, 222, 170)),
+            (4500, Color.FromRgb(255, 244, 232)), (5500, Color.FromRgb(236, 240, 255)), (6500, Color.FromRgb(204, 222, 255)),
+        };
+        if (k <= pts[0].K) return pts[0].C;
+        for (int i = 1; i < pts.Length; i++)
+            if (k <= pts[i].K)
+            {
+                var t = (k - pts[i - 1].K) / (pts[i].K - pts[i - 1].K);
+                byte L(byte a, byte b) => (byte)(a + (b - a) * t);
+                return Color.FromRgb(L(pts[i - 1].C.R, pts[i].C.R), L(pts[i - 1].C.G, pts[i].C.G), L(pts[i - 1].C.B, pts[i].C.B));
+            }
+        return pts[^1].C;
+    }
 
     /// Ряд любимых цветов; справа — карандаш для правки набора
     public static FrameworkElement Favorites(IEnumerable<int> colors, Action<Color> pick, double size = 36, Action? edit = null, double gap = 10)
