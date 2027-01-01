@@ -43,7 +43,8 @@ final class Updater: ObservableObject {
         defer { if state == .checking { state = .idle } }
         // чтобы «Проверяем…» было видно, а не мелькнуло
         try? await Task.sleep(for: .milliseconds(600))
-        var req = URLRequest(url: URL(string: "https://api.github.com/repos/\(Self.repo)/releases/latest")!)
+        // в репозитории есть и выпуски для Windows (теги windows-v…) — берём только выпуски для Mac (v…)
+        var req = URLRequest(url: URL(string: "https://api.github.com/repos/\(Self.repo)/releases?per_page=30")!)
         req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         req.timeoutInterval = 15
         guard let (data, resp) = try? await URLSession.shared.data(for: req) else {
@@ -51,10 +52,17 @@ final class Updater: ObservableObject {
         }
         lastCheck = .now
         guard (resp as? HTTPURLResponse)?.statusCode == 200,
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let tag = json["tag_name"] as? String else { return }
+              let list = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return }
+        let mac = list.filter { r in
+            let tag = r["tag_name"] as? String ?? ""
+            return (tag.hasPrefix("v") || tag.hasPrefix("macos-v")) && r["draft"] as? Bool != true && r["prerelease"] as? Bool != true
+        }
+        func ver(_ r: [String: Any]) -> String { Self.version(from: r["tag_name"] as? String ?? "") }
+        // самый новый: «a меньше b», если b новее a
+        guard let best = mac.max(by: { Self.newer(ver($1), than: ver($0)) }),
+              let tag = best["tag_name"] as? String else { return }
         latest = Self.version(from: tag)
-        notes = (json["body"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        notes = (best["body"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// Скачать новый код и пересобрать. Приложение закроется и откроется уже обновлённым.
