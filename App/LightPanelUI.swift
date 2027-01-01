@@ -317,7 +317,7 @@ struct FavoriteColorsEditor: View {
                     HStack {
                         Text("Температура").font(.system(size: 12, weight: .medium))
                         Spacer()
-                        Text("\(k) K").font(HomeStyle.mono(12))
+                        Text(String(k) + " K").font(HomeStyle.mono(12))
                     }
                     Slider(value: Binding(get: { Double(k) }, set: { update(.init(kelvin: Int($0 / 100) * 100)) }),
                            in: 1700...6500)
