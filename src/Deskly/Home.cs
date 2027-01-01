@@ -20,16 +20,14 @@ public sealed class Home
     public event Action? Changed;
 
     readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(20) };
-    readonly DispatcherTimer syncTimer = new() { Interval = TimeSpan.FromSeconds(4) };
     readonly Dispatcher ui = Dispatcher.CurrentDispatcher;
 
     Home()
     {
         Lamp = new Yeelight(Settings);
         Lamp.Changed += () => ui.InvokeAsync(Notify);
-        Lamp.External += p => ui.InvokeAsync(() => MirrorToLamp(p));
+        Lamp.External += p => ui.InvokeAsync(() => OnRemote(p));
         timer.Tick += async (_, _) => await Refresh();
-        syncTimer.Tick += async (_, _) => await SyncTick();
     }
 
     void Notify() => Changed?.Invoke();
@@ -45,7 +43,6 @@ public sealed class Home
     public void Start()
     {
         timer.Start();
-        syncTimer.Start();
         _ = Refresh();
     }
 
@@ -99,11 +96,6 @@ public sealed class Home
 
     public bool IsOn(Device d) => BarLive(d) ? Lamp.MainOn : d.IsOn;
     public int? BrightnessOf(Device d) => BarLive(d) ? Lamp.MainBright : d.Brightness;
-
-    /// «Лампа» на столе для синхронизации: выбрана или угадываем по названию
-    public Device? SyncLamp => Info?.Devices.FirstOrDefault(d =>
-        Settings.SyncLampId != null ? d.Id == Settings.SyncLampId
-        : d.IsLight && !IsBar(d) && d.Name.Trim().Equals("Лампа", StringComparison.OrdinalIgnoreCase));
 
     /// Комнаты в своём порядке: новые — в конец (сначала те, где больше устройств)
     public List<Room> OrderedRooms()
@@ -265,60 +257,12 @@ public sealed class Home
         Notify();
     }
 
-    // MARK: задняя подсветка ⇄ «Лампа» на столе (как LampSync на Mac)
+    // MARK: пульт лампы на мониторе
 
-    DateTime holdUntil = DateTime.MinValue;
-    (bool On, int Bright, int? Rgb, int? Kelvin)? lastLook;
-
-    /// Сменили лампу или включили синхронизацию — перенести состояние заново
-    public void Resync() => lastLook = null;
-
-    /// «Лампа» → задняя часть: раз в 4 с спрашиваем у Яндекса только её
-    async Task SyncTick()
-    {
-        if (!Settings.LampSync || !Lamp.Reachable || ScreenSync.Shared.Enabled || Api is not { } api || SyncLamp is not { } lamp || DateTime.Now < holdUntil) return;
-        try
-        {
-            var d = await api.GetDevice(lamp.Id);
-            // облако на минуту потеряло «Лампу» — это не «выключили»
-            if (d == null || !d.IsOnline || DateTime.Now < holdUntil) return;
-            var look = Look(d);
-            if (look == lastLook) return;
-            lastLook = look;
-            Lamp.ApplyBack(look.On, look.Bright, look.Rgb, look.Kelvin);
-        }
-        catch { }
-    }
-
-    static (bool On, int Bright, int? Rgb, int? Kelvin) Look(Device d)
-    {
-        int? rgb = null, kelvin = null;
-        var st = d.ColorCapability?.State;
-        if (st?.Value is { } v)
-        {
-            switch (st.Instance)
-            {
-                case "temperature_k" when v.ValueKind == JsonValueKind.Number: kelvin = (int)v.GetDouble(); break;
-                case "scene": rgb = Palette.ToRgb(Palette.Scene(v.GetString() ?? "")); break;
-                default: rgb = Palette.ToRgb(d.LightColor); break;
-            }
-        }
-        return (d.IsOn, d.Brightness ?? 100, rgb, kelvin);
-    }
-
-    /// Пульт лампы на мониторе → «Лампа»: вкл/выкл и яркость задней части повторяем через Яндекс
-    void MirrorToLamp(JsonObject p)
+    /// Изменения не от нас (пульт, приложение Yeelight, Алиса)
+    void OnRemote(JsonObject p)
     {
         // заднюю часть выключили пультом — цвета экрана выключаются
         if (p["bg_power"]?.ToString() == "off" && ScreenSync.Shared.Enabled) ScreenSync.Shared.Stop(byRemote: true);
-        if (!Settings.LampSync || SyncLamp is not { } lamp) return;
-        var actions = new List<object>();
-        if (p["bg_power"] is { } pw) actions.Add(YandexApi.OnOff(pw.ToString() == "on"));
-        if (p["bg_bright"] is { } br && int.TryParse(br.ToString(), out var b)) actions.Add(YandexApi.Brightness(b));
-        if (actions.Count == 0 || Api is not { } api) return;
-        // облако ещё пару секунд будет отдавать старое состояние «Лампы» — не переносим его обратно
-        holdUntil = DateTime.Now.AddSeconds(6);
-        lastLook = null;
-        _ = api.Send(lamp.Id, actions.ToArray()).ContinueWith(_ => { });
     }
 }

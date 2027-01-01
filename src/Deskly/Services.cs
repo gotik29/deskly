@@ -102,9 +102,6 @@ public sealed class Settings
     /// «Один цвет»: пусто — все лампы
     public List<string> OneColorIds { get; set; } = new();
     public bool OneColorBacklight { get; set; } = true;
-    /// Задняя подсветка лампы на мониторе повторяет «Лампу» на столе
-    public bool LampSync { get; set; }
-    public string? SyncLampId { get; set; }
     /// Экран для «Цвета экрана сзади» (имя устройства Windows, \\.\DISPLAY1)
     public string? ScreenSyncDisplay { get; set; }
 

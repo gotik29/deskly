@@ -504,25 +504,25 @@ public sealed class MainWindow : Window
         page.Children.Add(Ui.SectionHeader("\uE790", "Цвета"));
         page.Children.Add(Ui.Group(colorRows.ToArray()));
 
-        // лампа на монитор и синхронизация
+        // цвета экрана и лампа на монитор
         var lights = home.Lights.ToList();
         var lamp = home.Lamp;
         var lampState = lamp.Reachable ? $"На связи · {lamp.Host}" : lamp.Searching ? "Ищем в сети…" : "Не найдена";
         var (ipBox, ipInput) = Ui.Input("авто", s.YeelightHost ?? "");
         ipBox.Width = 180; ipBox.Padding = new Thickness(10, 5, 10, 5);
         ipInput.KeyDown += (_, e) => { if (e.Key == Key.Enter) { lamp.Rediscover(ipInput.Text); Render(); } };
-        page.Children.Add(Ui.SectionHeader("\uE8AB", "Синхронизация"));
+        page.Children.Add(Ui.SectionHeader("\uE7F4", "Цвета экрана"));
         page.Children.Add(Ui.Group(
-            Ui.Row("Лампа на мониторе", Ui.Dropdown(lights.Select(l => (l.Id, l.Name)).ToList(), home.BarDevice?.Id, id => { s.BarDeviceId = id; Save(); })),
+            Ui.Row("Цвета экрана сзади", Ui.Switch(ScreenSync.Shared.Enabled, _ => ScreenSync.Shared.Toggle()), null, null,
+                lamp.Reachable ? "Задняя подсветка лампы на мониторе повторяет цвета экрана." : "Включится, когда лампа будет на связи по сети."),
+            Ui.Row("Экран", Ui.Dropdown(ScreenSync.Screens(), ScreenSync.Shared.ScreenId, id => ScreenSync.Shared.SelectScreen(id), 260))));
+
+        page.Children.Add(Ui.SectionHeader("\uE781", "Лампа на мониторе"));
+        page.Children.Add(Ui.Group(
+            Ui.Row("Лампа", Ui.Dropdown(lights.Select(l => (l.Id, l.Name)).ToList(), home.BarDevice?.Id, id => { s.BarDeviceId = id; Save(); })),
             Ui.Row("Связь по сети", Ui.Value(lampState), null, null, lamp.Reachable ? null : "Нужна для задней подсветки. В приложении Yeelight включите у лампы «Управление по локальной сети»."),
             Ui.Row("Адрес лампы", ipBox, null, null, "Пусто — найти автоматически. Enter — применить."),
-            Ui.Row("Найти лампу заново", Ui.Pill("Искать", () => { lamp.Rediscover(); Render(); }, false, "\uE721", 30)),
-            Ui.Row("Цвета экрана сзади", Ui.Switch(ScreenSync.Shared.Enabled, _ => ScreenSync.Shared.Toggle()), null, null,
-                lamp.Reachable ? "Задняя подсветка повторяет цвета выбранного экрана." : "Включится, когда лампа будет на связи по сети."),
-            Ui.Row("Экран", Ui.Dropdown(ScreenSync.Screens(), ScreenSync.Shared.ScreenId, id => ScreenSync.Shared.SelectScreen(id), 260)),
-            Ui.Row("Задняя подсветка как лампа", Ui.Switch(s.LampSync, v => { s.LampSync = v; home.Resync(); Save(); }), null, null,
-                "Цвет, яркость и вкл/выкл задней части повторяют выбранную лампу; пульт управляет и ею."),
-            Ui.Row("Лампа", Ui.Dropdown(lights.Where(l => !home.IsBar(l)).Select(l => (l.Id, l.Name)).ToList(), home.SyncLamp?.Id, id => { s.SyncLampId = id; home.Resync(); Save(); }))));
+            Ui.Row("Найти лампу заново", Ui.Pill("Искать", () => { lamp.Rediscover(); Render(); }, false, "\uE721", 30))));
 
         // компьютер
         page.Children.Add(Ui.SectionHeader("\uE7F4", "Компьютер"));

@@ -67,8 +67,6 @@ public sealed class ScreenSync
         if (!byRemote && saved is { } s && Lamp.Reachable)
             Lamp.ApplyBack(s.On, s.Bright, s.ColorMode ? s.Rgb : null, s.ColorMode ? null : s.Ct);
         saved = null;
-        // синхронизация с «Лампой» перенесёт её цвет заново
-        Home.Shared.Resync();
         Home.Shared.NotifyUi();
     }
 
