@@ -8,14 +8,8 @@ enum SharedStore {
     static let groupID: String =
         (Bundle.main.object(forInfoDictionaryKey: "AppGroupID") as? String) ?? "yandexhome"
 
-    /// Имя приложения: у автора — «Мой дом», у всех — LightHub
-    static var appTitle: String {
-        #if PERSONAL
-        return "Мой дом"
-        #else
-        return "LightHub"
-        #endif
-    }
+    /// Имя приложения
+    static var appTitle: String { "LightHub" }
 
     static var defaults: UserDefaults { UserDefaults(suiteName: groupID) ?? .standard }
 
