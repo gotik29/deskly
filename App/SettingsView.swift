@@ -77,6 +77,13 @@ struct SettingsView: View {
                         Text("Приложение скачает новый код с GitHub, соберётся заново (пара минут) и перезапустится.")
                     }
 
+                    section("Интерфейс", "slider.horizontal.3") {
+                        toggleRow("Умный дом Яндекса", isOn: Binding(get: { !model.skipYandex }, set: { model.skipYandex = !$0 }))
+                        Text("Выключите, если Умного дома нет: останутся компьютер, лампа на мониторе и цвета экрана.")
+                            .font(.system(size: 11)).foregroundStyle(.secondary).padding(.horizontal, 11).padding(.bottom, 10)
+                    }
+
+                    if !model.skipYandex {
                     section("Яндекс", "person.crop.circle.fill") {
                         row("Умный дом", value: model.info.map { let n = $0.devices.count; return "\(n) " + (n % 10 == 1 && n % 100 != 11 ? "устройство" : (2...4).contains(n % 10) && !(12...14).contains(n % 100) ? "устройства" : "устройств") } ?? "—")
                         divider
@@ -90,12 +97,15 @@ struct SettingsView: View {
                     section("Виджет", "square.grid.2x2.fill") {
                         WidgetDevicesSettings()
                     }
+                    }
 
                     // один набор цветов — и для «любимых» в панелях ламп, и для «Один цвет»
                     section("Цвета", "paintpalette.fill") {
                         FavoriteColorsSettingsRow()
-                        Divider().padding(.leading, 11)
-                        OneColorSettings()
+                        if !model.skipYandex {
+                            Divider().padding(.leading, 11)
+                            OneColorSettings()
+                        }
                     }
 
                     section("Цвета экрана", "display") {
@@ -236,6 +246,11 @@ struct TokenSetupView: View {
             }
             HStack {
                 if canCancel { Button("Отмена", action: done) }
+                else {
+                    // у кого нет Умного дома Яндекса — приложение работает и без него
+                    Button("Пропустить — у меня нет Умного дома Яндекса") { model.skipYandex = true; done() }
+                        .buttonStyle(.plain).font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
+                }
                 Spacer()
                 if checking { ProgressView().controlSize(.small) }
                 Button("Подключить", action: save)

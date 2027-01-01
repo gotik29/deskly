@@ -133,7 +133,7 @@ struct MenuContent: View {
     var body: some View {
         ZStack {
             NeonBackground(colors: litColors).ignoresSafeArea()
-            if !model.hasToken || editingToken {
+            if model.needsToken || editingToken {
                 TokenSetupView(done: { editingToken = false }, canCancel: model.hasToken)
             } else if editingWidget {
                 WidgetDevicesView { editingWidget = false }

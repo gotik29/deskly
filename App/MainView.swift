@@ -16,7 +16,7 @@ struct MainView: View {
 
     var body: some View {
         Group {
-            if !model.hasToken || section == .token {
+            if model.needsToken || section == .token {
                 ScrollView {
                     TokenSetupView(done: { section = .home }, canCancel: model.hasToken)
                         .frame(maxWidth: 560)
@@ -58,14 +58,16 @@ struct MainView: View {
 
             scroller {
                 VStack(alignment: .leading, spacing: 2) {
-                    item(.home, "Весь дом", "house.fill")
+                    item(.home, model.skipYandex ? "Рабочее место" : "Весь дом", model.skipYandex ? "desktopcomputer" : "house.fill")
+                    if !model.skipYandex {
                     if !favorites.isEmpty { item(.favorites, "Избранное", "star.fill") }
                     if let info = model.info, !(info.scenarios ?? []).filter({ $0.isActive != false }).isEmpty {
                         item(.scenarios, "Сценарии", "play.circle.fill")
                     }
 
                     caption("КОМНАТЫ")
-                    ForEach(model.info?.orderedRooms ?? []) { room in
+                    }
+                    ForEach(model.skipYandex ? [] : (model.info?.orderedRooms ?? [])) { room in
                         let devices = (model.info?.devices ?? []).filter { $0.room == room.id && $0.canToggle }
                         if !devices.isEmpty {
                             item(.room(room.id), room.name, RoomHeader.symbol(for: room.name),
@@ -154,7 +156,7 @@ struct MainView: View {
 
     private var title: String {
         switch section {
-        case .home: return "Весь дом"
+        case .home: return model.skipYandex ? "Рабочее место" : "Весь дом"
         case .favorites: return "Избранное"
         case .scenarios: return "Сценарии"
         case .computer: return "Компьютер"
@@ -199,7 +201,7 @@ struct MainView: View {
     }
 
     @ViewBuilder private var sectionBody: some View {
-        if let info = model.info {
+        if let info = model.info, !model.skipYandex {
             switch section {
             case .home:
                 if SharedStore.pcConfig.isSet {
@@ -244,6 +246,16 @@ struct MainView: View {
                 }
             default:
                 EmptyView()
+            }
+        } else if !model.hasToken || model.skipYandex {
+            // без Умного дома Яндекса: ПК и лампа по сети работают, устройств Яндекса нет
+            VStack(alignment: .leading, spacing: 14) {
+                if SharedStore.pcConfig.isSet { PCTile().frame(maxWidth: 360) }
+                if !model.skipYandex { NoYandexCard { section = .token } }
+                else if !SharedStore.pcConfig.isSet {
+                    Text("Умный дом выключен в настройках. Здесь — компьютер; лампа на мониторе и цвета экрана — в строке меню и настройках.")
+                        .font(.system(size: 13)).foregroundStyle(.secondary)
+                }
             }
         } else if model.loading {
             ProgressView().frame(maxWidth: .infinity).padding(.top, 60)
@@ -382,5 +394,30 @@ struct UpdateBanner: View {
             .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(HomeStyle.coral.opacity(0.6), lineWidth: 1.5))
             .transition(.move(edge: .top).combined(with: .opacity))
         }
+    }
+}
+
+/// Карточка «Умный дом Яндекса не подключён» — для тех, кто пропустил подключение
+struct NoYandexCard: View {
+    let connect: () -> Void
+    var body: some View {
+        HStack(spacing: 16) {
+            Image(systemName: "house").font(.system(size: 22, weight: .semibold)).foregroundStyle(HomeStyle.coral)
+                .frame(width: 48, height: 48).background(Circle().fill(HomeStyle.text.opacity(0.06)))
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Умный дом Яндекса не подключён").font(.system(size: 15, weight: .semibold)).foregroundStyle(HomeStyle.text)
+                Text("Лампа на мониторе, цвета экрана и компьютер работают и без него. Если появится — подключите.")
+                    .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 12)
+            Button(action: connect) {
+                Text("Подключить").font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
+                    .padding(.horizontal, 16).frame(height: 32).background(Capsule().fill(HomeStyle.coral))
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(18)
+        .frame(maxWidth: 620, alignment: .leading)
+        .background(TileBackground(isOn: false, radius: 16))
     }
 }

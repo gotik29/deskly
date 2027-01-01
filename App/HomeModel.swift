@@ -9,6 +9,12 @@ final class HomeModel: ObservableObject {
     @Published var error: String?
     @Published var loading = false
     @Published var hasToken: Bool
+    /// Без Умного дома Яндекса: приложение работает дальше (лампа по сети, ПК, цвета экрана)
+    @Published var skipYandex: Bool = SharedStore.skipYandex {
+        didSet { SharedStore.skipYandex = skipYandex }
+    }
+    /// Показывать экран подключения ключа
+    var needsToken: Bool { !hasToken && !skipYandex }
 
     private var pollTask: Task<Void, Never>?
 
@@ -80,6 +86,7 @@ final class HomeModel: ObservableObject {
             SharedStore.saveSnapshot(fresh)
             info = fresh
             hasToken = true
+            skipYandex = false
             error = nil
             SharedStore.reloadWidgets()
             return true

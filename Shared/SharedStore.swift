@@ -28,6 +28,12 @@ enum SharedStore {
 
     // MARK: Токен
 
+    /// Пользователь пропустил подключение Яндекса (у него нет Умного дома) — не показывать экран ключа
+    static var skipYandex: Bool {
+        get { defaults.bool(forKey: "skipYandex") }
+        set { defaults.set(newValue, forKey: "skipYandex") }
+    }
+
     static var token: String? {
         get {
             let t = defaults.string(forKey: Key.token)?.trimmingCharacters(in: .whitespacesAndNewlines)
