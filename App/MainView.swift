@@ -35,6 +35,8 @@ struct MainView: View {
             }
         }
         .background(HomeStyle.background)
+        // содержимое — под заголовком окна: кнопки-светофор стоят прямо поверх, без отдельной полосы
+        .ignoresSafeArea()
         .focusEffectDisabled()
     }
 
