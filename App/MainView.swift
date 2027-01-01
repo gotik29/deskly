@@ -28,7 +28,9 @@ struct MainView: View {
                 HStack(spacing: 0) {
                     // парящая стеклянная панель, как в новых macOS
                     sidebar.frame(width: 232)
-                        .liquidGlass(RoundedRectangle(cornerRadius: 22, style: .continuous), fallback: HomeStyle.sidebar)
+                        // стекло подкрашено почти в чёрный — иначе на тёмном фоне панель выходит серой
+                        .liquidGlass(RoundedRectangle(cornerRadius: 22, style: .continuous),
+                                     tint: Color.black.opacity(0.62), fallback: HomeStyle.sidebar)
                         .padding(10)
                     content.frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
