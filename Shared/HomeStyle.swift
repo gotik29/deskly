@@ -19,7 +19,7 @@ enum HomeStyle {
     static let onFill = dynamic(NSColor(white: 0.135, alpha: 1), NSColor(white: 1, alpha: 1))
     static let offFill = dynamic(NSColor(white: 0.095, alpha: 1), NSColor(white: 0.985, alpha: 1))
     static let border = dynamic(w(0.08), k(0.08))
-    static let sidebar = dynamic(NSColor(white: 0.075, alpha: 1), NSColor(white: 0.945, alpha: 1))
+    static let sidebar = dynamic(NSColor(white: 0.115, alpha: 1), NSColor(white: 0.945, alpha: 1))
     static let onTitle = dynamic(w(0.96), k(0.88))
     static let onSubtitle = dynamic(w(0.62), k(0.55))
     static let offTitle = dynamic(w(0.92), k(0.8))

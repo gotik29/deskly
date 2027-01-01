@@ -28,10 +28,10 @@ struct MainView: View {
                 HStack(spacing: 0) {
                     // парящая стеклянная панель, как в новых macOS
                     sidebar.frame(width: 232)
-                        // стекло подкрашено почти в чёрный — иначе на тёмном фоне панель выходит серой
-                        .liquidGlass(RoundedRectangle(cornerRadius: 22, style: .continuous),
-                                     tint: Color.black.opacity(0.45), fallback: HomeStyle.sidebar)
-                        .padding(10)
+                        // своя «стеклянная» панель: системное стекло в неактивном окне светлеет и сереет,
+                        // а эта одинаковая всегда — тёмная заливка и тонкий блик по краю
+                        .background(SidebarGlass())
+                        .padding(8)
                     content.frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
@@ -53,7 +53,7 @@ struct MainView: View {
                     Text("свет и рабочее место").font(.system(size: 11)).foregroundStyle(.secondary)
                 }
             }
-            .padding(.horizontal, 16).padding(.top, 38).padding(.bottom, 18)
+            .padding(.horizontal, 16).padding(.top, 44).padding(.bottom, 18)
 
             scroller {
                 VStack(alignment: .leading, spacing: 2) {
@@ -329,4 +329,18 @@ struct WindowBackdrop: NSViewRepresentable {
         return v
     }
     func updateNSView(_ nsView: NSVisualEffectView, context: Context) {}
+}
+
+
+/// Панель слева: тёмная, чуть светлее фона, с тонким светлым бликом по краю — как стекло,
+/// но не меняется, когда окно неактивно
+struct SidebarGlass: View {
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
+        shape.fill(HomeStyle.sidebar)
+            .overlay(shape.strokeBorder(
+                LinearGradient(colors: [Color.white.opacity(0.16), Color.white.opacity(0.04), Color.white.opacity(0.08)],
+                               startPoint: .top, endPoint: .bottom), lineWidth: 1))
+            .shadow(color: .black.opacity(0.35), radius: 12, y: 4)
+    }
 }
