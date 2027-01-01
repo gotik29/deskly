@@ -90,16 +90,13 @@ struct SettingsView: View {
                     }
 
                     section("Виджет", "square.grid.2x2.fill") {
-                        button("Устройства в виджете", symbol: "checklist", action: openWidget)
+                        WidgetDevicesSettings()
                     }
 
                     // один набор цветов — и для «любимых» в панелях ламп, и для «Один цвет»
                     section("Цвета", "paintpalette.fill") {
                         FavoriteColorsSettingsRow()
                         Divider().padding(.leading, 11)
-                        Text("Эти же цвета — в панели каждой лампы («Любимые») и в «Один цвет»: в окне и в виджете. Ниже — какие лампы перекрашивает «Один цвет».")
-                            .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                            .padding(.horizontal, 11).padding(.top, 10)
                         OneColorSettings()
                     }
 
@@ -434,5 +431,59 @@ struct DeviceToggleRow: View {
             Toggle("", isOn: $isOn).toggleStyle(.switch).tint(HomeStyle.coral).labelsHidden().controlSize(.small)
         }
         .padding(.horizontal, 11).frame(height: 44)
+    }
+}
+
+
+/// «Устройства в виджете»: строка со стрелкой, по нажатию — список устройств
+struct WidgetDevicesSettings: View {
+    @EnvironmentObject private var model: HomeModel
+    @State private var picked = Set(SharedStore.widgetDeviceIDs)
+    @State private var expanded = false
+
+    private var summary: String {
+        let names = (model.info?.controllable ?? []).filter { picked.contains($0.id) }.map(\.name)
+        return names.isEmpty ? "Как в настройках виджета" : names.joined(separator: ", ")
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button { withAnimation(.snappy) { expanded.toggle() } } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "square.grid.2x2").frame(width: 18).foregroundStyle(HomeStyle.coral)
+                    Text("Устройства в виджете").font(.system(size: 13, weight: .medium)).foregroundStyle(HomeStyle.text)
+                    Spacer(minLength: 12)
+                    Text(summary).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
+                    Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(.tertiary)
+                        .rotationEffect(.degrees(expanded ? 90 : 0))
+                }
+                .padding(.horizontal, 11).frame(height: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            if expanded {
+                Text(picked.isEmpty
+                     ? "Ничего не выбрано — виджет показывает устройства по своим настройкам (правый клик по виджету → «Изменить»)."
+                     : "Выбрано: \(picked.count). В средний виджет помещается 5, в большой — 8.")
+                    .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 11).padding(.bottom, 8)
+                ForEach(model.info?.controllable ?? []) { d in
+                    Divider().padding(.leading, 49)
+                    DeviceToggleRow(device: d, isOn: Binding(
+                        get: { picked.contains(d.id) },
+                        set: { on in
+                            guard on != picked.contains(d.id) else { return }
+                            if on { picked.insert(d.id) } else { picked.remove(d.id) }
+                            SharedStore.widgetDeviceIDs = Array(picked)
+                        }))
+                }
+                if !picked.isEmpty {
+                    Divider().padding(.leading, 11)
+                    Button("Сбросить выбор") { picked = []; SharedStore.widgetDeviceIDs = [] }
+                        .buttonStyle(.plain).font(.system(size: 12, weight: .medium)).foregroundStyle(HomeStyle.coral)
+                        .padding(.horizontal, 11).frame(height: 38)
+                }
+            }
+        }
     }
 }

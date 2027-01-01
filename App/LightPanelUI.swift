@@ -498,13 +498,38 @@ struct OneColorSettings: View {
         (model.info?.lights ?? []).filter { $0.colorModel != nil || $0.temperatureRange != nil }
     }
 
+    @State private var expanded = false
+
+    private var summary: String {
+        var names = picked.isEmpty ? ["Все лампы"] : lights.filter { picked.contains($0.id) }.map(\.name)
+        if backlight, lights.contains(where: \.isMonitorBar) { names.append("подсветка") }
+        return names.joined(separator: ", ")
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            Button { withAnimation(.snappy) { expanded.toggle() } } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "paintpalette").frame(width: 18).foregroundStyle(HomeStyle.coral)
+                    Text("Лампы для «Один цвет»").font(.system(size: 13, weight: .medium)).foregroundStyle(HomeStyle.text)
+                    Spacer(minLength: 12)
+                    Text(summary).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
+                    Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(.tertiary)
+                        .rotationEffect(.degrees(expanded ? 90 : 0))
+                }
+                .padding(.horizontal, 11).frame(height: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if expanded { list }
+        }
+    }
+
+    @ViewBuilder private var list: some View {
             Text(picked.isEmpty
                  ? "Сейчас — все лампы. Отметьте нужные, чтобы «Один цвет» красил только их."
                  : "«Один цвет» красит только отмеченные лампы.")
                 .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                .padding(11)
+                .padding(.horizontal, 11).padding(.bottom, 8)
             ForEach(lights) { d in
                 Divider().padding(.leading, 11)
                 DeviceToggleRow(device: d, isOn: Binding(
@@ -524,7 +549,6 @@ struct OneColorSettings: View {
                     get: { backlight },
                     set: { v in guard v != backlight else { return }; backlight = v; SharedStore.oneColorBacklight = v }))
             }
-        }
     }
 
     private func row(_ title: String, symbol: String, isOn: Binding<Bool>) -> some View {
