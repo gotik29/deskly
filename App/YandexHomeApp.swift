@@ -632,7 +632,7 @@ struct ACControls: View {
         let t = d.targetTemp ?? 24
         let r = d.targetTempRange
         let tint = d.isOn ? d.acColor : HomeStyle.text.opacity(0.35)
-        VStack(alignment: .leading, spacing: 18) {
+        VStack(alignment: .leading, spacing: 22) {
             // заголовок: режим и переключатель
             HStack(alignment: .center) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -666,7 +666,7 @@ struct ACControls: View {
                 Spacer()
                 stepButton("plus") { model.setACTemperature(d, t + 1) }.disabled(t >= r.upperBound)
             }
-            .padding(.horizontal, 8)
+            .padding(.horizontal, 4)
 
             // режимы — плоские карточки
             let order = ["cool", "heat", "auto", "dry", "fan_only", "eco"]
@@ -679,14 +679,14 @@ struct ACControls: View {
                             let selected = d.isOn && d.thermostatMode == m
                             let c = Device.acColor(for: m)
                             Button { model.setACMode(d, m) } label: {
-                                VStack(spacing: 5) {
-                                    Image(systemName: ACText.modeSymbol(m)).font(.system(size: 16, weight: .semibold))
+                                VStack(spacing: 6) {
+                                    Image(systemName: ACText.modeSymbol(m)).font(.system(size: 17, weight: .semibold))
                                         .foregroundStyle(selected ? Color.white : c)
-                                    Text(ACText.modeTitle(m)).font(.system(size: 10, weight: .semibold))
-                                        .lineLimit(1).minimumScaleFactor(0.75)
+                                    Text(ACText.modeTitle(m)).font(.system(size: 10.5, weight: .semibold))
+                                        .lineLimit(1).minimumScaleFactor(0.9)
                                         .foregroundStyle(selected ? Color.white : HomeStyle.text)
                                 }
-                                .frame(maxWidth: .infinity).frame(height: 56)
+                                .frame(maxWidth: .infinity).frame(height: 60)
                                 .background(RoundedRectangle(cornerRadius: 12, style: .continuous)
                                     .fill(selected ? c : HomeStyle.text.opacity(0.05)))
                                 .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
@@ -720,10 +720,9 @@ struct ACControls: View {
                 }
             }
         }
-        .padding(20)
-        .frame(width: 360)
-        .background(TileBackground(isOn: false, radius: 16))
-        .padding(16)
+        // без вложенной карточки: в окне это давало рамку в рамке и двойные отступы
+        .padding(.horizontal, 20).padding(.vertical, 22)
+        .frame(width: 400)
     }
 
     private func stepButton(_ symbol: String, action: @escaping () -> Void) -> some View {
@@ -929,7 +928,7 @@ struct LightPanelView: View {
 
     private var panelWidth: CGFloat {
         guard let device else { return 352 }
-        if device.isAC { return 392 }
+        if device.isAC { return 400 }
         var w: CGFloat = 352
         if device.isMonitorBar { w += 334 }
         if !device.scenes.isEmpty { w += 314 }
