@@ -306,9 +306,30 @@ struct DeviceImage: View {
                 .opacity(on || !device.canToggle ? 1 : 0.55)
                 .saturation(on ? 1 : 0.6)
                 .animation(.snappy, value: on)
+        } else if !widgetPreviewRender, let url = device.yandexIconURL {
+            // картинка Яндекса по типу устройства (40×40 на белом фоне — поэтому в белом кружке)
+            AsyncImage(url: url) { phase in
+                if let img = phase.image {
+                    Circle().fill(.white)
+                        .overlay(img.resizable().interpolation(.high).scaledToFit().padding(size * 0.2))
+                        .opacity(on || !device.canToggle ? 1 : 0.5)
+                } else {
+                    DeviceIcon(symbol: device.symbol, isOn: on, tint: device.tint, size: size * 0.75)
+                }
+            }
+            .frame(width: size * 0.8, height: size * 0.8)
+            .frame(width: size, height: size)
         } else {
             DeviceIcon(symbol: device.symbol, isOn: on, tint: device.tint, size: size * 0.75)
                 .frame(width: size, height: size)
         }
+    }
+}
+
+extension Device {
+    /// Картинка типа устройства с сервера Яндекса: её скачивает само приложение, в нём она не хранится
+    var yandexIconURL: URL? {
+        guard type.hasPrefix("devices.types.") else { return nil }
+        return URL(string: "https://avatars.mds.yandex.net/get-iot/icons-devices-\(type).svg/orig")
     }
 }
