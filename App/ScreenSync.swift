@@ -127,6 +127,13 @@ final class ScreenSync: NSObject, ObservableObject {
         }
     }
 
+    /// Подсветку выключили пультом — цвета экрана выключаем, но прежний цвет не возвращаем
+    /// (иначе лампа снова включилась бы)
+    func stopByRemote() {
+        saved = nil
+        stop()
+    }
+
     func stop() {
         wanted = false
         startTask?.cancel(); restartTask?.cancel()
@@ -195,7 +202,9 @@ final class ScreenSync: NSObject, ObservableObject {
         if colorDistance(rgb, sentRGB) > 12, now.timeIntervalSince(lastColor) >= 1.05 {
             // не чаще раза в секунду: это 60 команд в минуту — ровно лимит одного соединения,
             // переоткрывать его не нужно вовсе, и лампа не перегружается
-            fastSend("bg_set_rgb", [max(1, rgb), "smooth", 900])
+            // переход короткий: во время плавного перехода лампа не слушает пульт — после него
+            // остаётся ~0,7 с тишины, и нажатие пульта успевает пройти
+            fastSend("bg_set_rgb", [max(1, rgb), "smooth", 300])
             sentRGB = rgb; lastColor = now
         }
     }

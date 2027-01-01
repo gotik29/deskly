@@ -223,6 +223,8 @@ final class Yeelight: ObservableObject {
                 saveShared()
                 syncLog.info("bg_power real=\(v, privacy: .public) changed=\(changed) external=\(external)")
                 if changed, external { onExternal?(["bg_power": v]) }
+                // пульт выключил подсветку, пока шли цвета экрана, — выключаем их, а не шлём цвета в темноту
+                if changed, external, !on, ScreenSync.shared.enabled { ScreenSync.shared.stopByRemote() }
                 continue
             }
             if let id = obj["id"] as? Int, id >= 9000 {
