@@ -83,12 +83,18 @@ public sealed class Yeelight
             if (string.IsNullOrEmpty(host))
             {
                 Searching = true; Changed?.Invoke();
-                host = await Discover() ?? await ScanSubnets();
+                App.Trace("лампа: ищу в сети (SSDP)");
+                host = await Discover();
+                App.Trace(host != null ? $"лампа: SSDP нашёл {host}" : "лампа: SSDP не ответил, перебираю подсеть");
+                host ??= await ScanSubnets();
+                App.Trace(host != null ? $"лампа: найдена {host}" : "лампа: не найдена");
                 Searching = false;
                 if (host != null) { settings.YeelightHost = host; settings.Save(); }
                 else { Reachable = false; Changed?.Invoke(); await Wait(60, ct); continue; }
             }
+            App.Trace($"лампа: подключаюсь к {host}:55443");
             var ok = await Session(host, ct);
+            App.Trace(ok ? "лампа: соединение закрылось" : "лампа: не подключилась");
             if (ok) { delay = 2; failures = 0; }
             else if (++failures >= 3)
             {
@@ -111,9 +117,9 @@ public sealed class Yeelight
         try
         {
             var connect = client.ConnectAsync(host, 55443, ct).AsTask();
-            if (await Task.WhenAny(connect, Task.Delay(3000, ct)) != connect || !client.Connected) { client.Dispose(); return false; }
+            if (await Task.WhenAny(connect, Task.Delay(3000, ct)) != connect || !client.Connected) { App.Trace("лампа: таймаут подключения"); client.Dispose(); return false; }
         }
-        catch { client.Dispose(); return false; }
+        catch (Exception e) { App.Trace("лампа: ошибка подключения: " + e.Message); client.Dispose(); return false; }
 
         tcp = client; stream = client.GetStream(); lastData = DateTime.Now;
         using var sessionEnd = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -129,7 +135,7 @@ public sealed class Yeelight
                 var n = await stream.ReadAsync(buf, sessionEnd.Token);
                 if (n <= 0) break;
                 lastData = DateTime.Now;
-                if (!alive) { alive = true; Reachable = true; Changed?.Invoke(); }
+                if (!alive) { alive = true; Reachable = true; App.Trace("лампа: на связи"); Changed?.Invoke(); }
                 pending.Append(Encoding.UTF8.GetString(buf, 0, n));
                 var text = pending.ToString();
                 var cut = text.LastIndexOf('\n');
@@ -165,7 +171,7 @@ public sealed class Yeelight
             if (ct.IsCancellationRequested) return;
             if ((DateTime.Now - lastData).TotalSeconds < 20) continue;
             var r = await Call("get_prop", new object[] { "power" }, 5000);
-            if (r == null && !ct.IsCancellationRequested) { Drop(); return; }
+            if (r == null && !ct.IsCancellationRequested) { App.Trace("лампа: не ответила на проверку — переподключаюсь"); Drop(); return; }
         }
     }
 
@@ -189,6 +195,7 @@ public sealed class Yeelight
         if (o["error"] is JsonObject err)
         {
             if (waiting.TryRemove(id, out var w1)) w1.TrySetResult(null);
+            App.Trace("лампа: ошибка " + err.ToJsonString());
             return (err["message"]?.ToString() ?? "").Contains("quota", StringComparison.OrdinalIgnoreCase);
         }
         if (waiting.TryRemove(id, out var w)) w.TrySetResult(o["result"]);

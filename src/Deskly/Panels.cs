@@ -146,7 +146,8 @@ public sealed class LightPanel : PanelWindow
             var sw = Ui.Switch(ScreenSync.Shared.Enabled, _ => ScreenSync.Shared.Toggle()); DockPanel.SetDock(sw, Dock.Right); screen.Children.Add(sw);
             var st = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
             st.Children.Add(Ui.Label("Цвета экрана", 14, FontWeights.SemiBold));
-            st.Children.Add(Ui.Label(ScreenSync.Screens().FirstOrDefault(x => x.Id == ScreenSync.Shared.ScreenId).Title ?? "", 11.5, null, Ui.Secondary));
+            st.Children.Add(ScreenSync.Shared.Problem is { } prob ? Ui.Wrap(prob, 11.5, Ui.Warning)
+                : Ui.Label(ScreenSync.Screens().FirstOrDefault(x => x.Id == ScreenSync.Shared.ScreenId).Title ?? "", 11.5, null, Ui.Secondary));
             screen.Children.Add(st);
             body.Children.Add(screen);
             Section(body, "Любимые", Ui.Favorites(home.Settings.FavoriteColors, c => { ScreenSync.Shared.Stop(); lamp.SetBackRgb(Palette.ToRgb(c)); }, 38, EditColors, 9));

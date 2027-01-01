@@ -15,6 +15,9 @@ public sealed class ScreenSync
     public static ScreenSync Shared { get; } = new();
 
     public bool Enabled { get; private set; }
+    /// Что мешает — показываем под переключателем
+    public string? Problem { get; private set; }
+    int sentCount, grabFails;
 
     Yeelight Lamp => Home.Shared.Lamp;
     Settings Settings => Home.Shared.Settings;
@@ -43,7 +46,16 @@ public sealed class ScreenSync
 
     public void Start()
     {
-        if (Enabled || !Lamp.Reachable) return;
+        if (Enabled) return;
+        if (!Lamp.Reachable)
+        {
+            Problem = Lamp.Searching ? "Лампа ещё ищется в сети — попробуйте через несколько секунд" : "Лампа на мониторе не на связи по сети — без этого задняя подсветка недоступна";
+            App.Trace("экран: не включаю — лампа не на связи");
+            Home.Shared.NotifyUi();
+            return;
+        }
+        Problem = null; sentCount = 0; grabFails = 0;
+        App.Trace($"экран: включаю, экран {ScreenId}");
         saved = (Lamp.BgOn, Lamp.BgRgb, Lamp.BgBright, Lamp.BgColorMode, Lamp.BgCt);
         Enabled = true;
         Lamp.ScreenSyncActive = true;
@@ -63,6 +75,7 @@ public sealed class ScreenSync
         if (!Enabled) return;
         Enabled = false;
         Lamp.ScreenSyncActive = false;
+        App.Trace($"экран: выключаю (пульт: {byRemote}), отправлено цветов {sentCount}");
         run?.Cancel(); run = null;
         if (!byRemote && saved is { } s && Lamp.Reachable)
             Lamp.ApplyBack(s.On, s.Bright, s.ColorMode ? s.Rgb : null, s.ColorMode ? null : s.Ct);
@@ -85,16 +98,28 @@ public sealed class ScreenSync
             try
             {
                 var screen = Forms.Screen.AllScreens.FirstOrDefault(s => s.DeviceName == ScreenId) ?? Forms.Screen.PrimaryScreen;
-                if (screen != null && grabber.Average(screen.Bounds) is { } c) Frame(c);
+                var c = screen != null ? grabber.Average(screen.Bounds) : null;
+                if (c is { } col) { grabFails = 0; Frame(col); }
+                else if (++grabFails == 30)
+                {
+                    App.Trace($"экран: не получается снять экран {screen?.DeviceName} {screen?.Bounds}");
+                    Problem = "Не получается снять экран — он заблокирован или показывает защищённое видео";
+                    Home.Shared.NotifyUi();
+                }
             }
-            catch { /* экран заблокирован или сменился — пропускаем кадр */ }
+            catch (Exception e)
+            {
+                // экран заблокирован или сменился — пропускаем кадр
+                if (++grabFails == 30) App.Trace("экран: ошибка снимка: " + e.Message);
+            }
             try { await Task.Delay(160, ct); } catch { return; }
         }
     }
 
     void Frame((double R, double G, double B) c)
     {
-        if (!Enabled || !Lamp.Reachable) return;
+        if (!Enabled) return;
+        if (!Lamp.Reachable) { if (sentCount > 0 && Problem == null) { Problem = "Лампа пропала из сети — жду, пока вернётся"; Home.Shared.NotifyUi(); } return; }
         // сглаживание: цвет меняется плавно, но успевает за сменой сцены
         const double k = 0.45;
         r += (c.R - r) * k; g += (c.G - g) * k; b += (c.B - b) * k;
@@ -106,6 +131,8 @@ public sealed class ScreenSync
         {
             Lamp.SendScreenColor(rgb);
             sentRgb = rgb; lastSent = now;
+            if (++sentCount <= 3 || sentCount % 60 == 0) App.Trace($"экран: цвет #{rgb:X6} (всего {sentCount})");
+            if (Problem != null) { Problem = null; Home.Shared.NotifyUi(); }
         }
     }
 

@@ -47,10 +47,17 @@ public sealed class App : Application
         {
             home.Settings.ShowWidget = !home.Settings.ShowWidget; home.Settings.Save(); ApplyWidget();
         });
+        tray.ContextMenuStrip.Items.Add("Открыть папку с журналом", null, (_, _) =>
+        {
+            var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Deskly");
+            Directory.CreateDirectory(dir);
+            MainWindow.Open(dir);
+        });
         tray.ContextMenuStrip.Items.Add(new Forms.ToolStripSeparator());
         tray.ContextMenuStrip.Items.Add("Выход", null, (_, _) => Quit());
         tray.MouseClick += (_, e) => { if (e.Button == Forms.MouseButtons.Left) ShowMain(); };
 
+        Trace($"запуск Deskly {Updater.Format(Updater.Current)}");
         if (home.HasToken) home.Start();
         Updater.Shared.StartChecking();
         ApplyWidget();
@@ -98,6 +105,25 @@ public sealed class App : Application
     {
         if (tray != null) { tray.Visible = false; tray.Dispose(); }
         Shutdown();
+    }
+
+    static readonly object traceLock = new();
+
+    /// Журнал работы (связь с лампой, цвета экрана): %APPDATA%\Deskly\deskly.log, до 1 МБ
+    public static void Trace(string text)
+    {
+        try
+        {
+            lock (traceLock)
+            {
+                var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Deskly");
+                Directory.CreateDirectory(dir);
+                var f = Path.Combine(dir, "deskly.log");
+                if (File.Exists(f) && new FileInfo(f).Length > 1_000_000) File.Move(f, f + ".old", true);
+                File.AppendAllText(f, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} {text}\n");
+            }
+        }
+        catch { }
     }
 
     static void Log(string text)

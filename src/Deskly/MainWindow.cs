@@ -514,7 +514,7 @@ public sealed class MainWindow : Window
         page.Children.Add(Ui.SectionHeader("\uE7F4", "Цвета экрана"));
         page.Children.Add(Ui.Group(
             Ui.Row("Цвета экрана сзади", Ui.Switch(ScreenSync.Shared.Enabled, _ => ScreenSync.Shared.Toggle()), null, null,
-                lamp.Reachable ? "Задняя подсветка лампы на мониторе повторяет цвета экрана." : "Включится, когда лампа будет на связи по сети."),
+                ScreenSync.Shared.Problem ?? (lamp.Reachable ? "Задняя подсветка лампы на мониторе повторяет цвета экрана." : "Недоступно: лампа на мониторе не на связи по сети (раздел ниже).")),
             Ui.Row("Экран", Ui.Dropdown(ScreenSync.Screens(), ScreenSync.Shared.ScreenId, id => ScreenSync.Shared.SelectScreen(id), 260))));
 
         page.Children.Add(Ui.SectionHeader("\uE781", "Лампа на мониторе"));
