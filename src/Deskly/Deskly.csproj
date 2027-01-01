@@ -10,7 +10,7 @@
     <ApplicationIcon>app.ico</ApplicationIcon>
     <AssemblyName>Deskly</AssemblyName>
     <RootNamespace>Deskly</RootNamespace>
-    <Version>0.7.0</Version>
+    <Version>0.7.1</Version>
     <Product>Deskly</Product>
     <Company>gotik29</Company>
     <Description>Deskly — хаб для света: Умный дом Яндекса и лампы Yeelight</Description>
@@ -21,6 +21,12 @@
   <ItemGroup>
     <Resource Include="app.ico" />
     <Resource Include="device-lightbar.png" />
+  </ItemGroup>
+
+  <!-- Личная сборка: dotnet publish -p:PersonalImages=<папка с device-*.png>. Картинки встраиваются
+       в программу и при запуске сохраняются у пользователя; в открытые выпуски не входят. -->
+  <ItemGroup Condition="'$(PersonalImages)' != ''">
+    <EmbeddedResource Include="$(PersonalImages)/device-*.png" LogicalName="personal/%(Filename)%(Extension)" />
   </ItemGroup>
 
   <!-- Windows Forms нужен только для значка у часов: его типы (Color, Brush, Button…) совпадают

@@ -13,6 +13,70 @@ namespace Deskly;
 public static class DeviceImages
 {
     static string Folder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Deskly", "icons");
+    /// Вырезанные картинки без фона (как на Mac) из личной сборки — переживают обычные обновления
+    static string PersonalFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Deskly", "personal");
+    static readonly Dictionary<string, BitmapImage?> personal = new();
+
+    /// Личная сборка: сохранить встроенные картинки у пользователя (один раз при запуске)
+    public static void ExtractPersonal()
+    {
+        try
+        {
+            var asm = typeof(DeviceImages).Assembly;
+            var names = asm.GetManifestResourceNames().Where(n => n.StartsWith("personal/")).ToList();
+            if (names.Count == 0) return;
+            Directory.CreateDirectory(PersonalFolder);
+            foreach (var n in names)
+            {
+                using var s = asm.GetManifestResourceStream(n);
+                if (s == null) continue;
+                using var f = File.Create(Path.Combine(PersonalFolder, n["personal/".Length..]));
+                s.CopyTo(f);
+            }
+            App.Trace($"картинки: сохранено {names.Count} личных");
+        }
+        catch (Exception e) { App.Trace("картинки: " + e.Message); }
+    }
+
+    /// Личная картинка без фона (device-bulb, device-lamp…), если есть
+    public static BitmapImage? Personal(Device d, bool isBar)
+    {
+        if (isBar || Name(d) is not { } name) return null;
+        if (personal.TryGetValue(name, out var img)) return img;
+        img = null;
+        try
+        {
+            var file = Path.Combine(PersonalFolder, name + ".png");
+            if (File.Exists(file))
+            {
+                img = new BitmapImage();
+                img.BeginInit(); img.CacheOption = BitmapCacheOption.OnLoad; img.UriSource = new Uri(file); img.EndInit();
+                img.Freeze();
+            }
+        }
+        catch { img = null; }
+        personal[name] = img;
+        return img;
+    }
+
+    /// Имя картинки — как на Mac (Shared/HomeStyle.swift, imageName)
+    static string? Name(Device d)
+    {
+        var n = d.Name.ToLowerInvariant();
+        if (d.IsLight)
+        {
+            if (n.Contains("лампа") || n.Contains("ночник") || d.Type.EndsWith(".lamp")) return "device-lamp";
+            return "device-bulb";
+        }
+        var t = d.Type;
+        if (t.StartsWith("devices.types.thermostat.ac")) return "device-ac";
+        if (t.StartsWith("devices.types.socket")) return "device-socket";
+        if (t.StartsWith("devices.types.media_device.tv")) return "device-tv";
+        if (t.StartsWith("devices.types.hub")) return "device-hub";
+        if (t.StartsWith("devices.types.smart_speaker")) return "device-station";
+        if (t.StartsWith("devices.types.remote") || t.StartsWith("devices.types.media_device")) return "device-remote";
+        return null;
+    }
     static readonly Dictionary<string, BitmapImage?> cache = new();
     static readonly HashSet<string> loading = new();
     static readonly HttpClient Http = CreateHttp();

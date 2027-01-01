@@ -298,17 +298,30 @@ public sealed class MainWindow : Window
         // картинка устройства, как в приложении Яндекса, — в белом кружке (у картинок Яндекса белый фон);
         // пока не скачалась или её нет — значок
         var isBarTile = home.IsBar(d);
-        var pic = DeviceImages.Get(d, isBarTile);
+        var cut = DeviceImages.Personal(d, isBarTile) ?? (isBarTile ? DeviceImages.Get(d, true) : null);
+        var pic = cut == null ? DeviceImages.Get(d, isBarTile) : null;
         UIElement face = pic != null
             ? new Image { Source = pic, Width = isBarTile ? 38 : 32, Height = isBarTile ? 38 : 32 }
             : Ui.Icon(d.Glyph, 21, on ? Brushes.Black : Ui.Secondary);
         if (pic != null) RenderOptions.SetBitmapScalingMode(face, BitmapScalingMode.HighQuality);
-        top.Children.Add(new Border
+        if (cut != null)
         {
-            Width = 46, Height = 46, CornerRadius = new CornerRadius(23), HorizontalAlignment = HorizontalAlignment.Left,
-            Background = on || pic != null ? Brushes.White : Ui.Fill, Child = face,
-            Opacity = pic != null && !on && d.CanToggle ? 0.5 : 1,
-        });
+            // картинка без фона, как на Mac: крупно, без кружка; выключенное — приглушённое
+            var img = new Image
+            {
+                Source = cut, Width = 60, Height = 60, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
+                Margin = new Thickness(-4, -8, 0, 0), Opacity = on || !d.CanToggle ? 1 : 0.55,
+            };
+            RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
+            top.Children.Add(img);
+        }
+        else
+            top.Children.Add(new Border
+            {
+                Width = 46, Height = 46, CornerRadius = new CornerRadius(23), HorizontalAlignment = HorizontalAlignment.Left,
+                Background = on || pic != null ? Brushes.White : Ui.Fill, Child = face,
+                Opacity = pic != null && !on && d.CanToggle ? 0.5 : 1,
+            });
         g.Children.Add(top);
 
         var names = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 12) };

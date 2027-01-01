@@ -132,6 +132,7 @@ public sealed class App : Application
         tray.MouseClick += (_, e) => { if (e.Button == Forms.MouseButtons.Left) ShowMain(); };
 
         Trace($"запуск Deskly {Updater.Format(Updater.Current)}");
+        DeviceImages.ExtractPersonal();
         if (home.HasToken) home.Start();
         // вышло обновление — уведомление у часов (один раз на версию), клик открывает окно с плашкой
         string? notified = null;
