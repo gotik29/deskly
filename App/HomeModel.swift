@@ -38,7 +38,19 @@ final class HomeModel: ObservableObject {
         }
     }
 
+    private var refreshTask: Task<Void, Never>?
+
+    /// Обновление из Яндекса. Его зовут из многих мест (таймер, сон, лампа, панель) — если оно уже идёт,
+    /// ждём его, а не запускаем второе: иначе старый ответ мог перезаписать новый.
     func refresh() async {
+        if let running = refreshTask { return await running.value }
+        let task = Task { await self.refreshNow() }
+        refreshTask = task
+        await task.value
+        refreshTask = nil
+    }
+
+    private func refreshNow() async {
         guard let api = SharedStore.api else { return }
         loading = true
         defer { loading = false }

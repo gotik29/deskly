@@ -16,15 +16,24 @@ fileprivate func log(_ text: String) {
     }
 }
 
+/// NSAppleScript не рассчитан на фоновые потоки — выполняем на главном
 fileprivate func appleScript(_ source: String) {
-    var err: NSDictionary?
-    NSAppleScript(source: source)?.executeAndReturnError(&err)
-    if let err = err { log("AppleScript: \(err)") }
+    let run = {
+        var err: NSDictionary?
+        NSAppleScript(source: source)?.executeAndReturnError(&err)
+        if let err = err { log("AppleScript: \(err)") }
+    }
+    if Thread.isMainThread { run() } else { DispatchQueue.main.sync(execute: run) }
+}
+
+/// Строка для AppleScript: кавычки и обратная косая черта не ломают команду
+fileprivate func asText(_ s: String) -> String {
+    s.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
 }
 
 fileprivate func notify(_ text: String) {
     log(text)
-    appleScript("display notification \"\(text)\" with title \"\(cfg.name)\"")
+    appleScript("display notification \"\(asText(text))\" with title \"\(asText(cfg.name))\"")
 }
 
 fileprivate func alert(_ text: String) {
@@ -112,7 +121,7 @@ fileprivate func normMac(_ m: String) -> String {
 
 /// Настройки читаем каждый раз: их могут поменять в приложении
 fileprivate var cfg: PCConfig { SharedStore.pcConfig }
-fileprivate var wolPort: UInt16 { UInt16(cfg.wolPort) }
+fileprivate var wolPort: UInt16 { UInt16(exactly: cfg.wolPort) ?? 9 }
 
 fileprivate enum Home { case yes, no, noPermission }
 
@@ -157,15 +166,14 @@ fileprivate func connectVPN() -> Bool {
     if vpnUp() { return true }
     guard !cfg.vpnName.isEmpty else { return false }
     notify("Подключаю VPN до дома…")
-    appleScript("tell application \"Tunnelblick\" to connect \"\(cfg.vpnName)\"")
+    appleScript("tell application \"Tunnelblick\" to connect \"\(asText(cfg.vpnName))\"")
     for _ in 0..<45 { if vpnUp() { return true }; Thread.sleep(forTimeInterval: 1) }
     return false
 }
 
-fileprivate func magicPacket() -> [UInt8] {
-    let hex = cfg.mac.replacingOccurrences(of: ":", with: "").replacingOccurrences(of: "-", with: "")
-    var mac = [UInt8](); var i = hex.startIndex
-    while i < hex.endIndex { let j = hex.index(i, offsetBy: 2); mac.append(UInt8(hex[i..<j], radix: 16)!); i = j }
+/// Пакет пробуждения; nil — MAC-адрес записан неправильно
+fileprivate func magicPacket() -> [UInt8]? {
+    guard let mac = PCConfig.macBytes(cfg.mac) else { return nil }
     return [UInt8](repeating: 0xff, count: 6) + Array([[UInt8]](repeating: mac, count: 16).joined())
 }
 
@@ -175,7 +183,7 @@ fileprivate func rdpReady() -> Bool { !cfg.ip.isEmpty && tcpConnect(cfg.ip, 3389
 fileprivate var broadcast: String { cfg.ip.split(separator: ".").prefix(3).joined(separator: ".") + ".255" }
 
 fileprivate func sendWake(home: Bool) -> String? {
-    let p = magicPacket()
+    guard let p = magicPacket() else { return nil }
     if home {
         for t in [broadcast, "255.255.255.255", cfg.ip] { _ = sendUDP(p, to: t, port: wolPort) }
         return "дома"
@@ -196,12 +204,9 @@ fileprivate func sendWake(home: Bool) -> String? {
 
 fileprivate enum PCState { case on, off, away, waking }
 
-fileprivate var busy = false
-
 /// Включает ПК (если нужно) и открывает рабочий стол. Вызывать не с главного потока.
+/// Один запуск за раз следит PCController.working (на главном потоке).
 fileprivate func work(onState: @escaping (PCState) -> Void) {
-    if busy { return }
-    busy = true; defer { busy = false }
     let home = atHome()
     if home == .noPermission {
         alert("macOS не пускает \(SharedStore.appTitle) в домашнюю сеть.\n\nОткройте Системные настройки → Конфиденциальность и безопасность → Локальная сеть, включите \(SharedStore.appTitle) и запустите приложение снова.")
@@ -293,9 +298,15 @@ final class PCController: ObservableObject {
     }
 
     /// Фоновая проверка: отвечает ли ПК; дома ли Mac — раз в минуту
+    /// Идёт включение — повторное нажатие ничего не делает
+    private(set) var working = false
+    /// Идёт фоновая проверка — следующую не начинаем, пока не закончится
+    private var checking = false
+
     func refresh() {
         guard cfg.isSet else { return }
-        if busy || status == .waking { return }
+        if working || checking || status == .waking { return }
+        checking = true
         let needHome = Date().timeIntervalSince(lastHomeCheck) > 60
         Task.detached {
             let on = rdpReady()
@@ -303,6 +314,7 @@ final class PCController: ObservableObject {
             let home: Home? = (!on && needHome) ? atHome() : nil
             let vpn = on ? true : vpnUp()
             await MainActor.run {
+                self.checking = false
                 if on, needHome { self.lastHome = .yes; self.lastHomeCheck = Date() }
                 if let home { self.lastHome = home; self.lastHomeCheck = Date() }
                 if on { self.set(.on) } else { self.set(self.lastHome == .no && !vpn ? .away : .off) }
@@ -312,12 +324,18 @@ final class PCController: ObservableObject {
 
     /// Включить (если нужно) и открыть рабочий стол
     func wakeAndConnect() {
+        guard !working else { return }
+        guard PCConfig.macBytes(cfg.mac) != nil else {
+            alert("MAC-адрес компьютера записан неправильно. Откройте Настройки → Компьютер и укажите его полностью, например AA:BB:CC:DD:EE:FF.")
+            return
+        }
+        working = true
         Task.detached {
             work { st in
                 let s: PCStatus = { switch st { case .on: return .on; case .off: return .off; case .away: return .away; case .waking: return .waking } }()
                 Task { @MainActor in PCController.shared.set(s) }
             }
-            await MainActor.run { PCController.shared.refresh() }
+            await MainActor.run { PCController.shared.working = false; PCController.shared.refresh() }
         }
     }
 }

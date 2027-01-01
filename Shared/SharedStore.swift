@@ -45,7 +45,10 @@ enum SharedStore {
     /// Домашний ПК для включения по сети (пусто — раздел «Компьютер» скрыт)
     static var pcConfig: PCConfig {
         get { defaults.data(forKey: "pcConfig").flatMap { try? JSONDecoder().decode(PCConfig.self, from: $0) } ?? PCConfig() }
-        set { defaults.set(try? JSONEncoder().encode(newValue), forKey: "pcConfig"); reloadWidgets() }
+        set {
+            guard newValue != pcConfig else { return }
+            defaults.set(try? JSONEncoder().encode(newValue), forKey: "pcConfig"); reloadWidgets()
+        }
     }
 
     /// Шесть любимых цветов для быстрого выбора (меняются в настройках или правым кликом)
@@ -358,7 +361,21 @@ struct PCConfig: Codable, Equatable {
     /// MAC домашнего роутера — запоминается сам, когда ПК отвечает напрямую
     var homeRouterMAC = ""
 
-    var isSet: Bool { !mac.isEmpty && !ip.isEmpty }
+    var isSet: Bool { PCConfig.macBytes(mac) != nil && !ip.isEmpty }
+
+    /// «AA:BB:CC:DD:EE:FF», «AA-BB-…», «AABB.CCDD.EEFF», «aabbccddeeff» → 6 байт; иначе nil
+    static func macBytes(_ text: String) -> [UInt8]? {
+        let hex = text.filter(\.isHexDigit)
+        guard hex.count == 12, text.allSatisfy({ $0.isHexDigit || ":-. ".contains($0) }) else { return nil }
+        var out: [UInt8] = []
+        var i = hex.startIndex
+        while i < hex.endIndex {
+            let j = hex.index(i, offsetBy: 2)
+            guard let b = UInt8(hex[i..<j], radix: 16) else { return nil }
+            out.append(b); i = j
+        }
+        return out
+    }
 }
 
 

@@ -22,15 +22,21 @@ final class ScreenSync: NSObject, ObservableObject {
 
     private var stream: SCStream?
     private let output = FrameOutput()
-    private lazy var streamWatcher = StreamWatcher { [weak self] in
+    private lazy var streamWatcher = StreamWatcher { [weak self] stopped in
         // macOS остановила запись (сон, отключили монитор) — запускаем заново
         Task { @MainActor in
-            guard let self, self.enabled else { return }
-            try? await Task.sleep(for: .seconds(1))
+            guard let self, self.enabled, stopped === self.stream else { return }
             self.stream = nil
-            try? await self.startCapture()
+            self.restartCapture()
         }
     }
+    /// Пользователь хочет, чтобы подсветка шла (держим отдельно от enabled на время запуска)
+    private var wanted = false
+    private var startTask: Task<Void, Never>?
+    private var restartTask: Task<Void, Never>?
+    private var wakeObserver: Any?
+    /// С какого момента ждём ответа лампы на быстром соединении (nil — всё отвечено)
+    private var awaitingSince: Date?
     private var saved: (on: Bool, rgb: Int, bright: Int, colorMode: Bool, ct: Int)?
 
     // сглаженный цвет 0…1 и яркость 1…100
@@ -44,21 +50,57 @@ final class ScreenSync: NSObject, ObservableObject {
     func toggle() { enabled ? stop() : start() }
 
     func start() {
-        guard !enabled else { return }
+        guard !enabled, !wanted else { return }
+        wanted = true
         problem = nil
-        Task {
+        startTask = Task {
             do {
                 try await startCapture()
+                // пока запускали, подсветку могли выключить — тогда не включаем
+                guard wanted, !Task.isCancelled else {
+                    let s = stream; stream = nil; try? await s?.stopCapture(); return
+                }
                 let lamp = Yeelight.shared
                 saved = (lamp.bgOn, lamp.bgRGB, lamp.bgBright, lamp.bgColorMode, lamp.bgCT)
                 if !lamp.bgOn { lamp.setPower(true) }
                 sentRGB = -1
                 enabled = true
                 fastSend("bg_set_bright", [100, "smooth", 300])
+                observeWake()
             } catch let e as SCStreamError where e.code == .userDeclined {
                 fail("Разрешите \(SharedStore.appTitle) запись экрана: Системные настройки → Конфиденциальность → Запись экрана")
             } catch {
                 fail("Не получилось начать: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    /// Запись остановилась — пробуем снова: через 1, 2, 4… до 30 с
+    private func restartCapture() {
+        restartTask?.cancel()
+        restartTask = Task {
+            var delay = 1.0
+            while !Task.isCancelled, enabled, stream == nil {
+                try? await Task.sleep(for: .seconds(delay))
+                guard !Task.isCancelled, enabled, stream == nil else { return }
+                if (try? await startCapture()) != nil { return }
+                delay = min(30, delay * 2)
+            }
+        }
+    }
+
+    private func observeWake() {
+        guard wakeObserver == nil else { return }
+        let nc = NSWorkspace.shared.notificationCenter
+        wakeObserver = nc.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { _ in
+            Task { @MainActor in
+                let me = ScreenSync.shared
+                guard me.enabled else { return }
+                // после сна и соединение с лампой, и запись экрана могли умереть
+                me.fast?.cancel(); me.fast = nil
+                let s = me.stream; me.stream = nil
+                try? await s?.stopCapture()
+                me.restartCapture()
             }
         }
     }
@@ -75,18 +117,22 @@ final class ScreenSync: NSObject, ObservableObject {
     func selectScreen(_ id: UInt32) {
         SharedStore.screenSyncDisplay = id
         guard enabled else { return }
+        let old = stream
+        stream = nil
         Task {
-            try? await stream?.stopCapture()
-            stream = nil
+            try? await old?.stopCapture()
             do { try await startCapture() } catch { fail("Не получилось переключить экран: \(error.localizedDescription)") }
         }
     }
 
     func stop() {
+        wanted = false
+        startTask?.cancel(); restartTask?.cancel()
         guard enabled else { return }
         enabled = false
-        Task { try? await stream?.stopCapture() }
+        let s = stream
         stream = nil
+        Task { try? await s?.stopCapture() }
         fast?.cancel(); fast = nil; fastBroken = false
         // возвращаем подсветку, какой она была до включения
         if let s = saved {
@@ -94,13 +140,17 @@ final class ScreenSync: NSObject, ObservableObject {
                                       rgb: s.colorMode ? s.rgb : nil, kelvin: s.colorMode ? nil : s.ct)
         }
         saved = nil
+        // синхронизация с лампой перенесёт её цвет заново — а не оставит «до цветов экрана»
+        LampSync.shared.resync()
     }
 
     private func fail(_ message: String) {
         problem = message
         enabled = false
-        Task { try? await stream?.stopCapture() }
+        wanted = false
+        let s = stream
         stream = nil
+        Task { try? await s?.stopCapture() }
     }
 
     // MARK: экран
@@ -151,6 +201,10 @@ final class ScreenSync: NSObject, ObservableObject {
     /// всего 2–3 соединения и освобождает закрытые не сразу — частые переоткрытия её «забивали».
     private func fastSend(_ method: String, _ params: [Any]) {
         guard let host = YeelightLAN.host else { return }
+        // лампа отвечает на каждую команду; если 2 с после отправки ответов нет — соединение мёртвое
+        if let c = fast, !fastBroken, let since = awaitingSince, Date().timeIntervalSince(since) > 2 {
+            markBroken(c)
+        }
         if fast == nil || fastBroken {
             guard Date() > fastRetryAt else { return }
             openFast(host)
@@ -160,6 +214,7 @@ final class ScreenSync: NSObject, ObservableObject {
         guard var data = try? JSONSerialization.data(withJSONObject: msg) else { return }
         data.append(contentsOf: Array("\r\n".utf8))
         fast.send(content: data, completion: .contentProcessed { _ in })
+        if awaitingSince == nil { awaitingSince = .now }
     }
 
     private func openFast(_ host: String) {
@@ -168,7 +223,7 @@ final class ScreenSync: NSObject, ObservableObject {
         let c = NWConnection(host: NWEndpoint.Host(host), port: 55443, using: .tcp)
         c.stateUpdateHandler = { [weak self] st in
             switch st {
-            case .failed, .cancelled:
+            case .failed, .cancelled, .waiting:
                 Task { @MainActor in self?.markBroken(c) }
             default: break
             }
@@ -176,8 +231,11 @@ final class ScreenSync: NSObject, ObservableObject {
         // ответы лампы читаем: «quota exceeded» — пора на новое соединение
         func drain() {
             c.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, done, err in
-                if let data, let text = String(data: data, encoding: .utf8), text.contains("quota") {
-                    Task { @MainActor in self?.markBroken(c) }
+                if let data, let text = String(data: data, encoding: .utf8) {
+                    Task { @MainActor in
+                        self?.awaitingSince = nil
+                        if text.contains("quota") { self?.markBroken(c) }
+                    }
                 }
                 if done || err != nil { Task { @MainActor in self?.markBroken(c) }; return }
                 drain()
@@ -186,11 +244,13 @@ final class ScreenSync: NSObject, ObservableObject {
         c.start(queue: .main)
         drain()
         fast = c
+        awaitingSince = nil
     }
 
     private func markBroken(_ c: NWConnection) {
         guard fast === c, !fastBroken else { return }
         fastBroken = true
+        awaitingSince = nil
         c.cancel()
         // даём лампе освободить место, потом откроем новое
         fastRetryAt = Date().addingTimeInterval(0.8)
@@ -236,7 +296,7 @@ private final class FrameOutput: NSObject, SCStreamOutput, @unchecked Sendable {
 
 /// Следит, не остановила ли macOS запись экрана
 private final class StreamWatcher: NSObject, SCStreamDelegate, @unchecked Sendable {
-    let onStop: () -> Void
-    init(onStop: @escaping () -> Void) { self.onStop = onStop }
-    func stream(_ stream: SCStream, didStopWithError error: Error) { onStop() }
+    let onStop: (SCStream) -> Void
+    init(onStop: @escaping (SCStream) -> Void) { self.onStop = onStop }
+    func stream(_ stream: SCStream, didStopWithError error: Error) { onStop(stream) }
 }

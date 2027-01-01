@@ -39,6 +39,9 @@ final class LampSync: ObservableObject {
         enabled = SharedStore.defaults.bool(forKey: Self.key)
     }
 
+    /// Забыть последнее состояние лампы — при следующем опросе перенести его на подсветку заново
+    func resync() { last = nil }
+
     /// Сменили лампу в настройках
     func restart() { if enabled { start() } }
 
@@ -53,7 +56,7 @@ final class LampSync: ObservableObject {
         poll?.cancel()
         poll = Task { [weak self] in
             while !Task.isCancelled {
-                var delay = 3.0
+                var delay = 4.0
                 if let self { delay = await self.tick() } else { return }
                 try? await Task.sleep(for: .seconds(delay))
             }
@@ -72,17 +75,17 @@ final class LampSync: ObservableObject {
         guard let api = SharedStore.api else { return 10 }
         do {
             let d = try await api.device(Self.lampID)
-            guard Date() > holdUntil, Yeelight.shared.reachable == true else { return 3 }
+            guard Date() > holdUntil, Yeelight.shared.reachable == true else { return 4 }
             // облако на минуту потеряло «Лампу» — это не «выключили», заднюю часть не трогаем
             guard d.isOnline else { return 5 }
             // сзади сейчас цвета экрана — «Лампу» не переносим
-            guard !ScreenSync.shared.enabled else { return 3 }
+            guard !ScreenSync.shared.enabled else { return 8 }
             let look = Self.look(d)
             if look != last {
                 last = look
                 Yeelight.shared.applyBack(on: look.on, bright: look.bright, rgb: look.rgb, kelvin: look.kelvin)
             }
-            return 3
+            return 4
         } catch {
             return 10   // облако сбоит — не долбим его
         }

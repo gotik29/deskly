@@ -31,7 +31,8 @@ struct PartCard<Content: View>: View {
         }
         .padding(18)
         .frame(width: 320, alignment: .topLeading)
-        .background(TileBackground(isOn: false, radius: 18))
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background(TileBackground(isOn: false, radius: 16))
     }
 }
 
@@ -54,8 +55,6 @@ struct BrightnessBar: View {
                     Image(systemName: level > 0 ? "sun.max.fill" : "sun.min")
                         .foregroundStyle(level > 0 && light ? Color.black.opacity(0.7) : HomeStyle.text.opacity(0.8))
                     Spacer()
-                    Text(level > 0 ? "\(Int(level))%" : "выкл").font(HomeStyle.mono(13))
-                        .foregroundStyle(level > 86 && light ? Color.black.opacity(0.7) : HomeStyle.text.opacity(0.8))
                 }
                 .font(.system(size: 14, weight: .semibold))
                 .padding(.horizontal, 15)
@@ -209,9 +208,9 @@ struct FavoriteRow: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("ЛЮБИМЫЕ").font(HomeStyle.caps(10)).tracking(1.4).foregroundStyle(.secondary)
             HStack(spacing: 9) {
-                ForEach(favs.indices, id: \.self) { i in
+                ForEach(favs.indices.filter { !whitesOnly || favs[$0].kelvin != nil }, id: \.self) { i in
                     let f = favs[i]
-                    let usable = !whitesOnly || f.kelvin != nil
+                    let usable = true
                     Button { pick(f) } label: {
                         ColorDot(color: f.color, selected: f == current, outlined: f.kelvin != nil)
                     }
@@ -319,6 +318,7 @@ struct FavoriteColorsEditor: View {
                 HStack(spacing: 10) {
                     Slider(value: Binding(get: { Double(k) }, set: { update(.init(kelvin: Int($0 / 100) * 100)) }),
                            in: 1700...6500)
+                        .tint(HomeStyle.coral)
                     Text(String(k) + " K").font(HomeStyle.mono(12)).frame(width: 58, alignment: .trailing)
                 }
             } else {

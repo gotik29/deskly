@@ -128,7 +128,7 @@ struct SettingsView: View {
                             Picker("", selection: $syncLamp) {
                                 ForEach(syncCandidates) { d in Text(d.name).tag(d.id) }
                             }
-                            .labelsHidden().frame(width: 200)
+                            .labelsHidden().frame(maxWidth: 220, alignment: .trailing)
                             .onChange(of: syncLamp) { _, v in SharedStore.syncLampID = v; sync.restart() }
                         }
                         .padding(.horizontal, 11).frame(height: 46)
@@ -172,7 +172,7 @@ struct SettingsView: View {
             Label(title.uppercased(), systemImage: symbol).font(HomeStyle.caps(11)).tracking(1.4)
                 .foregroundStyle(HomeStyle.text.opacity(0.6))
             VStack(alignment: .leading, spacing: 0) { content() }
-                .background(TileBackground(isOn: false, radius: 14))
+                .background(TileBackground(isOn: false, radius: 16))
         }
     }
 
@@ -365,9 +365,20 @@ struct PCSettings: View {
         .padding(.horizontal, 11).frame(height: 38)
     }
 
+    @State private var saveTask: Task<Void, Never>?
+
+    /// Сохраняем через полсекунды после последнего нажатия клавиши — не на каждую букву
     private func save() {
-        SharedStore.pcConfig = cfg
-        PCController.shared.refresh()
+        saveTask?.cancel()
+        saveTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(600))
+            guard !Task.isCancelled else { return }
+            var c = cfg
+            // роутер мог запомниться в фоне, пока открыты настройки — не затираем его
+            c.homeRouterMAC = SharedStore.pcConfig.homeRouterMAC
+            SharedStore.pcConfig = c
+            PCController.shared.refresh()
+        }
     }
 
     private func pickRDP() {

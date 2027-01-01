@@ -63,9 +63,13 @@ final class Yeelight: ObservableObject {
     private var listenBuffer = Data()
     private var saveTask: Task<Void, Never>?
     private var heartbeat: Task<Void, Never>?
+    private var connectTask: Task<Void, Never>?
+    private var retryTask: Task<Void, Never>?
+    /// Переспросы состояния задней части: номер запроса → было ли изменение «чужим»
+    private var bgChecks: [Int: Bool] = [:]
+    private var bgCheckID = 7000
     /// Изменения, пришедшие в это время, — отклик на наши же команды
     private var ownUntil = Date.distantPast
-    private var bgCheckExternal = false
     /// Изменения не от нас: пульт, приложение Yeelight, Алиса
     var onExternal: (([String: Any]) -> Void)?
     private var lastReply = Date.distantPast
@@ -74,11 +78,15 @@ final class Yeelight: ObservableObject {
     /// Одно постоянное соединение: лампа присылает по нему {"method":"props",...} при любом изменении
     func startListening() {
         listener?.cancel()
-        Task {
+        connectTask?.cancel()
+        connectTask = Task {
             var found = YeelightLAN.host
             if found == nil { found = await YeelightLAN.discover() }
+            guard !Task.isCancelled else { return }
             guard let host = found else { return retryListening() }
             YeelightLAN.host = host
+            // пока искали лампу, могли открыть другое соединение — старое закрываем, чтобы не занимать место
+            listener?.cancel()
             // keepalive — чтобы заметить, если лампа пропала из сети (обесточили, отвалился Wi-Fi)
             let tcp = NWProtocolTCP.Options()
             tcp.enableKeepalive = true
@@ -129,9 +137,17 @@ final class Yeelight: ObservableObject {
     /// Служебная команда лампе (режим «музыки» и т. п.)
     func command(_ method: String, _ params: [Any]) { sendOnListener(method, params) }
 
+    private var saveSoon: Task<Void, Never>?
+    private func scheduleSave() {
+        saveSoon?.cancel()
+        saveSoon = Task { try? await Task.sleep(for: .milliseconds(400)); if !Task.isCancelled { saveShared() } }
+    }
+
     /// Команда по уже открытому соединению — лампа пускает всего 2–3 клиента, новое может не открыться
     private func sendOnListener(_ method: String, _ params: [Any]) {
-        guard let conn = listener, conn.state == .ready else { return send(method, params) }
+        guard let conn = listener, conn.state == .ready else {
+            queue.append((method, params)); drainQueue(); return
+        }
         ownUntil = Date().addingTimeInterval(2)
         syncLog.info("send \(method, privacy: .public) \(String(describing: params), privacy: .public)")
         let msg: [String: Any] = ["id": 8000, "method": method, "params": params]
@@ -161,8 +177,10 @@ final class Yeelight: ObservableObject {
     private func retryListening() {
         listener = nil
         heartbeat?.cancel()
-        Task {
+        retryTask?.cancel()
+        retryTask = Task {
             try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled else { return }
             startListening()
         }
     }
@@ -183,17 +201,26 @@ final class Yeelight: ObservableObject {
             let line = listenBuffer[..<nl]
             listenBuffer.removeSubrange(...nl)
             guard let obj = try? JSONSerialization.jsonObject(with: Data(line)) as? [String: Any] else { continue }
-            if obj["id"] as? Int == 7000, let r = obj["result"] as? [String], let v = r.first {
+            // исчерпан лимит команд на этом соединении — открываем новое
+            if let err = obj["error"] as? [String: Any], (err["message"] as? String)?.contains("quota") == true {
+                syncLog.info("quota exceeded — переподключаюсь")
+                reconnect()
+                return
+            }
+            if let id = obj["id"] as? Int, let external = bgChecks.removeValue(forKey: id),
+               let r = obj["result"] as? [String], let v = r.first {
                 // настоящее состояние задней части (см. ниже, почему переспрашиваем)
                 lastReply = .now
                 let on = v == "on", changed = on != bgOn
                 bgOn = on
                 saveShared()
-                syncLog.info("bg_power real=\(v, privacy: .public) changed=\(changed) external=\(self.bgCheckExternal)")
-                if changed, bgCheckExternal { onExternal?(["bg_power": v]) }
+                syncLog.info("bg_power real=\(v, privacy: .public) changed=\(changed) external=\(external)")
+                if changed, external { onExternal?(["bg_power": v]) }
                 continue
             }
             if let id = obj["id"] as? Int, id >= 9000 {
+                // живой ответ — только настоящий результат, а не ошибка
+                guard obj["result"] != nil else { continue }
                 lastReply = .now
                 if let r = obj["result"] as? [String], r.count >= 8 {
                     let before = SharedStore.barState
@@ -214,12 +241,17 @@ final class Yeelight: ObservableObject {
             }
             // прошивка врёт: на выключение задней части присылает bg_power "on" — переспрашиваем
             if p["bg_power"] != nil, let conn = listener, conn.state == .ready {
-                bgCheckExternal = external
-                conn.send(content: Data("{\"id\":7000,\"method\":\"get_prop\",\"params\":[\"bg_power\"]}\r\n".utf8),
+                bgCheckID = bgCheckID >= 7999 ? 7000 : bgCheckID + 1
+                bgChecks[bgCheckID] = external
+                conn.send(content: Data("{\"id\":\(bgCheckID),\"method\":\"get_prop\",\"params\":[\"bg_power\"]}\r\n".utf8),
                           completion: .contentProcessed { _ in })
             } else if let v = p["bg_power"] as? String { bgOn = v == "on" }
+            let screenRunning = ScreenSync.shared.enabled
+            if screenRunning, p.keys.allSatisfy({ ["bg_rgb", "bg_bright", "bg_hue", "bg_sat", "bg_lmode"].contains($0) }) {
+                continue   // это отклик на цвета экрана, 4 раза в секунду — пропускаем
+            }
             if let v = int("bg_bright") {
-                if (95...99).contains(v), v > bgBright, !ScreenSync.shared.enabled { sendOnListener("bg_set_bright", [100, "smooth", 300]) }
+                if (95...99).contains(v), v > bgBright, !screenRunning { sendOnListener("bg_set_bright", [100, "smooth", 300]) }
                 bgBright = v
             }
             if let v = int("bg_rgb") { bgRGB = v }
@@ -341,7 +373,22 @@ final class Yeelight: ObservableObject {
     private var draining = false
 
     private func send(_ method: String, _ params: [Any]) {
+        // постоянное соединение живо — шлём по нему: новое соединение могло бы вытеснить другое
+        // (лампа пускает всего 2–3)
+        if isListening, let conn = listener {
+            ownUntil = Date().addingTimeInterval(2)
+            let msg: [String: Any] = ["id": 8000, "method": method, "params": params]
+            guard var data = try? JSONSerialization.data(withJSONObject: msg) else { return }
+            data.append(contentsOf: Array("\r\n".utf8))
+            conn.send(content: data, completion: .contentProcessed { _ in })
+            scheduleSave()
+            return
+        }
         queue.append((method, params))
+        drainQueue()
+    }
+
+    private func drainQueue() {
         guard !draining else { return }
         draining = true
         Task {

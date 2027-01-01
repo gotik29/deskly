@@ -19,7 +19,7 @@ struct MainView: View {
                 ScrollView {
                     TokenSetupView(done: { section = .home }, canCancel: model.hasToken)
                         .frame(maxWidth: 560)
-                        .background(TileBackground(isOn: false, radius: 20))
+                        .background(TileBackground(isOn: false, radius: 16))
                         .padding(40)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -192,10 +192,12 @@ struct MainView: View {
                             Image(systemName: "desktopcomputer").font(.system(size: 13, weight: .semibold)).foregroundStyle(HomeStyle.coral)
                             Text("КОМПЬЮТЕР").font(HomeStyle.caps(12)).tracking(1.6).foregroundStyle(HomeStyle.text.opacity(0.7))
                         }
-                        HStack(spacing: 14) {
-                            PCTile().frame(maxWidth: 340)
-                            PCGroupTile(info: info) { section = .pcGroup }.frame(maxWidth: 340)
-                            Spacer(minLength: 0)
+                        if widgetPreviewRender {
+                            FixedGrid(items: [0, 1].map(PCSlot.init), columns: 3) { slot in pcCell(slot.id, info) }
+                        } else {
+                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 240, maximum: 340), spacing: 14)], alignment: .leading, spacing: 14) {
+                                pcCell(0, info); pcCell(1, info)
+                            }
                         }
                     }
                 }
@@ -232,6 +234,10 @@ struct MainView: View {
         } else if let e = model.error {
             Label(e, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
         }
+    }
+
+    @ViewBuilder private func pcCell(_ i: Int, _ info: UserInfo) -> some View {
+        if i == 0 { PCTile() } else { PCGroupTile(info: info) { section = .pcGroup } }
     }
 
     private func block(_ title: String, symbol: String, devices: [Device]) -> some View {
@@ -298,3 +304,6 @@ struct FixedGrid<Item: Identifiable, Cell: View>: View {
         }
     }
 }
+
+
+private struct PCSlot: Identifiable { let id: Int }

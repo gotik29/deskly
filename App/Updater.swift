@@ -59,6 +59,7 @@ final class Updater: ObservableObject {
 
     /// Скачать новый код и пересобрать. Приложение закроется и откроется уже обновлённым.
     func update() {
+        guard state != .updating else { return }
         guard let src = sourcePath, FileManager.default.fileExists(atPath: src + "/scripts/build.sh") else {
             state = .failed("Не знаю, где лежит код приложения. Соберите его один раз через scripts/build.sh.")
             return
@@ -67,13 +68,29 @@ final class Updater: ObservableObject {
         let log = NSTemporaryDirectory() + "deskly-update.log"
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/zsh")
-        // nohup: build.sh закрывает само приложение, а сборка должна доработать
-        p.arguments = ["-lc", "cd \(Self.quote(src)) && git pull --ff-only && nohup ./scripts/build.sh --relaunch > \(Self.quote(log)) 2>&1"]
+        // без профилей оболочки, git не спрашивает пароли и не ждёт ввода; на всё — не больше 15 минут
+        var env = ProcessInfo.processInfo.environment
+        env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+        env["GIT_TERMINAL_PROMPT"] = "0"
+        env["GIT_SSH_COMMAND"] = "ssh -o BatchMode=yes"
+        p.environment = env
+        // обновляемся только с веток выпусков; nohup — build.sh закрывает само приложение, сборка должна доработать
+        let script = """
+        cd \(Self.quote(src)) || exit 1
+        branch=$(git rev-parse --abbrev-ref HEAD)
+        case "$branch" in macos|tests) ;; *) echo "ветка $branch — не ветка выпусков"; exit 2;; esac
+        perl -e 'alarm 120; exec @ARGV' git pull --ff-only || exit 3
+        nohup perl -e 'alarm 900; exec @ARGV' ./scripts/build.sh --relaunch > \(Self.quote(log)) 2>&1
+        """
+        p.arguments = ["-c", script]
+        p.standardOutput = FileHandle(forWritingAtPath: "/dev/null")
         p.terminationHandler = { proc in
             Task { @MainActor in
                 // сюда попадаем, только если сборка не закрыла приложение, то есть что-то пошло не так
                 if proc.terminationStatus != 0 {
-                    Updater.shared.state = .failed("Не получилось обновиться. Подробности: \(log)")
+                    Updater.shared.state = .failed(proc.terminationStatus == 2
+                        ? "Код приложения не на ветке выпусков (macos). Обновите вручную."
+                        : "Не получилось обновиться. Подробности: \(log)")
                 }
             }
         }

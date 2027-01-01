@@ -310,7 +310,7 @@ struct SummaryChip: View {
             Image(systemName: symbol).font(.system(size: 15, weight: .semibold)).foregroundStyle(tint)
             VStack(alignment: .leading, spacing: 1) {
                 Text(title.uppercased()).font(HomeStyle.caps(9)).tracking(1.2).foregroundStyle(HomeStyle.text.opacity(0.5))
-                Text(value).font(HomeStyle.mono(13)).foregroundStyle(HomeStyle.text)
+                Text(value).font(.system(size: 14, weight: .semibold)).monospacedDigit().foregroundStyle(HomeStyle.text)
             }
         }
         .padding(.horizontal, 12).padding(.vertical, 7)
@@ -423,17 +423,19 @@ struct DeviceTileButton: View {
                 brightnessBar.padding(.top, 8)
             } else if device.isAC, on {
                 acButtons.padding(.top, 6)
+            } else {
+                Color.clear.frame(height: 16).padding(.top, 8)
             }
         }
         .padding(12)
         .frame(height: 148)
-        .background(TileBackground(isOn: on, radius: 18, glow: borderColor, glowColors: device.currentScene != nil && !barLive ? glowColors : []))
+        .background(TileBackground(isOn: on, radius: 16, glow: borderColor, glowColors: device.currentScene != nil && !barLive ? glowColors : []))
         .scaleEffect(hover ? 1.015 : 1)
         .animation(.spring(duration: 0.25), value: on)
         .animation(.spring(duration: 0.2), value: hover)
         .saturation(device.isOnline ? 1 : 0)
         .opacity(device.isOnline ? 1 : 0.6)
-        .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .onHover { hover = $0 }
         .contextMenu {
             Button(isFavorite ? "Убрать из избранного" : "В избранное", systemImage: isFavorite ? "star.slash" : "star") {
@@ -552,9 +554,11 @@ struct LightControls: View {
             if current.isMonitorBar { BackLightControls() }
             if !current.scenes.isEmpty {
                 SceneGrid(device: current).padding(18).frame(width: 300, alignment: .topLeading)
-                    .background(TileBackground(isOn: false, radius: 18))
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .background(TileBackground(isOn: false, radius: 16))
             }
         }
+        .fixedSize(horizontal: false, vertical: true)
         .padding(16)
         .onAppear { level = Double(current.isOn ? (current.brightness ?? 100) : 0) }
         .onReceive(NotificationCenter.default.publisher(for: .panelArrow)) { n in
@@ -1095,7 +1099,7 @@ struct WidgetDevicesView: View {
                                 .onChange(of: turnOff) { _, v in SharedStore.pcLinkedTurnOff = v }
                         }
                         .padding(.horizontal, 11).frame(height: 46)
-                        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(HomeStyle.text.opacity(0.07)))
+                        .background(TileBackground(isOn: false, radius: 16))
                     }
                     if let info = model.info {
                         ForEach(info.devicesByRoom(\.canToggle), id: \.title) { section in
@@ -1109,7 +1113,7 @@ struct WidgetDevicesView: View {
                                         }
                                     }
                                 }
-                                .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(HomeStyle.text.opacity(0.07)))
+                                .background(TileBackground(isOn: false, radius: 16))
                             }
                         }
                     } else {
@@ -1117,7 +1121,7 @@ struct WidgetDevicesView: View {
                     }
                     if !picked.isEmpty {
                         Button("Сбросить выбор") { picked = []; save() }
-                            .buttonStyle(.plain).font(.system(size: 13, weight: .medium)).foregroundStyle(.orange)
+                            .buttonStyle(.plain).font(.system(size: 13, weight: .medium)).foregroundStyle(HomeStyle.coral)
                             .frame(maxWidth: .infinity)
                     }
                 }
