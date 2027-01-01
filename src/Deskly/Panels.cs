@@ -28,7 +28,13 @@ public abstract class PanelWindow : Window
         PreviewMouseUp += (_, _) => { if (pendingRender) Dispatcher.InvokeAsync(Render); };
     }
 
-    void OnChanged() => Dispatcher.InvokeAsync(Render);
+    bool queued;
+    void OnChanged()
+    {
+        if (queued) return;
+        queued = true;
+        Dispatcher.InvokeAsync(() => { queued = false; Render(); }, System.Windows.Threading.DispatcherPriority.Background);
+    }
 
     protected virtual void OnKey(KeyEventArgs e) { }
 
@@ -45,12 +51,38 @@ public abstract class PanelWindow : Window
         head.Children.Add(Ui.Label(Title, 24, FontWeights.Bold));
         p.Children.Add(head);
         p.Children.Add(Build());
-        Content = new Border
+        var frame = new Border
         {
             Child = p, Tag = "frame", Background = Ui.Background, CornerRadius = new CornerRadius(22),
             BorderBrush = Ui.Border, BorderThickness = new Thickness(1), Margin = new Thickness(16),
             Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 30, Opacity = 0.55, ShadowDepth = 8 },
         };
+        Content = frame;
+        if (!opened)
+        {
+            // открытие: из прозрачного и чуть меньше — как панели в macOS
+            opened = true;
+            frame.Opacity = 0;
+            frame.BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(180)));
+            frame.RenderTransformOrigin = new Point(0.5, 0.5);
+            frame.RenderTransform = new ScaleTransform(0.94, 0.94);
+            Ui.ScaleTo(frame, 1, 260);
+        }
+    }
+
+    bool opened, closingDone, closing;
+
+    /// Закрытие: коротко гаснет и уменьшается, потом окно закрывается
+    protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
+    {
+        if (closingDone || Content is not Border frame) { base.OnClosing(e); return; }
+        e.Cancel = true;
+        if (closing) return;
+        closing = true;
+        var a = new System.Windows.Media.Animation.DoubleAnimation(0, TimeSpan.FromMilliseconds(130));
+        a.Completed += (_, _) => { closingDone = true; Close(); };
+        frame.BeginAnimation(OpacityProperty, a);
+        Ui.ScaleTo(frame, 0.96, 130);
     }
 
     /// Карточка части: «СВЕТ / 39%» и переключатель
@@ -196,8 +228,7 @@ public sealed class LightPanel : PanelWindow
             };
             if (!sel)
             {
-                bg.MouseEnter += (_, _) => bg.Background = Ui.Fill;
-                bg.MouseLeave += (_, _) => bg.Background = Brushes.Transparent;
+                Ui.HoverFill(bg, Brushes.Transparent, Ui.Fill);
             }
             grid.Children.Add(Ui.Plain(bg, () => _ = home.SetScene(d, id)));
         }

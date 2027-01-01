@@ -144,6 +144,7 @@ public sealed class ScreenSync
     {
         const int W = 48, H = 27;
         readonly IntPtr memDc, bitmap, old, bits;
+        readonly byte[] px = new byte[W * H * 4];   // один буфер на все кадры
 
         public Grabber()
         {
@@ -164,7 +165,6 @@ public sealed class ScreenSync
                 if (!StretchBlt(memDc, 0, 0, W, H, screenDc, area.X, area.Y, area.Width, area.Height, 0x00CC0020)) return null;
             }
             finally { ReleaseDC(IntPtr.Zero, screenDc); }
-            var px = new byte[W * H * 4];
             Marshal.Copy(bits, px, 0, px.Length);
             double sr = 0, sg = 0, sb = 0, sw = 0;
             for (int i = 0; i < px.Length; i += 4)

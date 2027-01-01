@@ -23,10 +23,19 @@ public sealed class WidgetWindow : Window
         else { WindowStartupLocation = WindowStartupLocation.Manual; Left = SystemParameters.WorkArea.Right - 400; Top = 40; }
         MouseLeftButtonDown += (_, e) => { if (e.OriginalSource is not Button) { try { DragMove(); } catch { } } };
         LocationChanged += (_, _) => { s.WidgetLeft = Left; s.WidgetTop = Top; s.Save(); };
-        home.Changed += () => Dispatcher.InvokeAsync(Render);
+        home.Changed += QueueRender;
         Loaded += (_, _) => SendToBottom();
         Activated += (_, _) => SendToBottom();
         Render();
+    }
+
+    bool queued;
+    /// Много изменений подряд (лампа шлёт их пачкой) — перерисовываем один раз
+    void QueueRender()
+    {
+        if (queued) return;
+        queued = true;
+        Dispatcher.InvokeAsync(() => { queued = false; Render(); }, System.Windows.Threading.DispatcherPriority.Background);
     }
 
     void Render()
@@ -64,21 +73,38 @@ public sealed class WidgetWindow : Window
 
     UIElement Ring(Device d)
     {
-        var on = home.IsOn(d);
+        var live = home.BarLive(d);
+        var lamp = home.Lamp;
+        var on = home.IsOn(d) || live && lamp.BgOn;
         var size = 56.0;
         var grid = new Grid { Width = size, Height = size };
         grid.Children.Add(new Ellipse { Stroke = Ui.Fill, StrokeThickness = 5 });
-        if (on)
+        string label;
+        if (live)
         {
-            var level = (home.BrightnessOf(d) ?? 100) / 100.0;
-            grid.Children.Add(Ui.Arc(size, level, home.BarLive(d) && home.Lamp.BgOn ? home.Lamp.BgColor : d.LightColor));
+            // лампа на монитор, как на Mac: справа — задняя часть её цветом, слева — передняя белым
+            if (lamp.BgOn) grid.Children.Add(Ui.HalfArc(size, lamp.BgBright / 100.0, lamp.BgColor, false));
+            if (lamp.MainOn) grid.Children.Add(Ui.HalfArc(size, lamp.MainBright / 100.0, Color.FromRgb(255, 247, 230), true));
+            label = on ? $"{(lamp.MainOn ? lamp.MainBright : 0)} · {(lamp.BgOn ? lamp.BgBright : 0)}" : "Выкл";
         }
-        grid.Children.Add(Ui.Icon(d.Glyph, 20, on ? Ui.Text : Ui.Secondary));
+        else
+        {
+            if (on) grid.Children.Add(Ui.Arc(size, (home.BrightnessOf(d) ?? 100) / 100.0, d.LightColor));
+            label = on ? (home.BrightnessOf(d) is { } b ? $"{b}%" : "Вкл") : "Выкл";
+        }
+        // внутри кольца — картинка устройства, как на Mac
+        if (DeviceImages.For(d, home.IsBar(d)) is { } pic)
+        {
+            var img = new Image { Source = pic, Width = 32, Height = 32, Opacity = on || !d.CanToggle ? 1 : 0.5 };
+            RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
+            grid.Children.Add(img);
+        }
+        else grid.Children.Add(Ui.Icon(d.Glyph, 20, on ? Ui.Text : Ui.Secondary));
         var button = Ui.Plain(grid, () => _ = home.Toggle(d, !on));
-        button.ToolTip = on ? "Выключить" : "Включить";
+        button.ToolTip = live ? "Спереди · сзади. Нажмите, чтобы " + (on ? "выключить" : "включить") : on ? "Выключить" : "Включить";
         var col = new StackPanel { Width = 82, Margin = new Thickness(0, 0, 0, 10) };
         col.Children.Add(button);
-        col.Children.Add(new TextBlock { Text = on ? (home.BrightnessOf(d) is { } b ? $"{b}%" : "Вкл") : "Выкл", FontSize = 13, FontWeight = FontWeights.SemiBold, Foreground = Ui.Text, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 6, 0, 0), FontFamily = Ui.Font });
+        col.Children.Add(new TextBlock { Text = label, FontSize = 13, FontWeight = FontWeights.SemiBold, Foreground = Ui.Text, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 6, 0, 0), FontFamily = Ui.Font });
         col.Children.Add(new TextBlock { Text = d.Name, FontSize = 11, Foreground = Ui.Secondary, HorizontalAlignment = HorizontalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 78, FontFamily = Ui.Font });
         return col;
     }

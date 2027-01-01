@@ -35,7 +35,14 @@ public sealed class MainWindow : Window
         Render();
     }
 
-    void OnChanged() => Dispatcher.InvokeAsync(Render);
+    bool queued;
+    /// Много изменений подряд (лампа шлёт их пачкой, Яндекс — весь дом) — перерисовываем один раз
+    void OnChanged()
+    {
+        if (queued) return;
+        queued = true;
+        Dispatcher.InvokeAsync(() => { queued = false; Render(); }, System.Windows.Threading.DispatcherPriority.Background);
+    }
 
     void Render()
     {
@@ -59,6 +66,8 @@ public sealed class MainWindow : Window
         section = id;
         body = null;
         Render();
+        // новая страница плавно появляется
+        if (body?.Content is UIElement page) Ui.FadeIn(page);
     }
 
     // MARK: боковая панель
@@ -145,8 +154,7 @@ public sealed class MainWindow : Window
         };
         if (!selected)
         {
-            bg.MouseEnter += (_, _) => bg.Background = Ui.Fill;
-            bg.MouseLeave += (_, _) => bg.Background = Brushes.Transparent;
+            Ui.HoverFill(bg, Brushes.Transparent, Ui.Fill);
         }
         return Ui.Plain(bg, () => Go(id));
     }
@@ -331,15 +339,15 @@ public sealed class MainWindow : Window
             strips.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(10) });
             strips.ColumnDefinitions.Add(new ColumnDefinition());
             // только показывают яркость; менять — в панели лампы
-            var front = Ui.LevelBar(lamp.MainOn ? lamp.MainBright : 0, Palette.FromKelvin(4500));
-            var back = Ui.LevelBar(lamp.BgOn ? lamp.BgBright : 0, lamp.BgColor);
+            var front = Ui.LevelBar(lamp.MainOn ? lamp.MainBright : 0, Palette.FromKelvin(4500), 6, d.Id + ":front");
+            var back = Ui.LevelBar(lamp.BgOn ? lamp.BgBright : 0, lamp.BgColor, 6, d.Id + ":back");
             Grid.SetColumn(back, 2);
             strips.Children.Add(front); strips.Children.Add(back);
             Grid.SetRow(strips, 2); g.Children.Add(strips);
         }
         else if (d.BrightnessCap != null)
         {
-            var bar = Ui.LevelBar(on ? d.Brightness ?? 100 : 0, d.LightColor);
+            var bar = Ui.LevelBar(on ? d.Brightness ?? 100 : 0, d.LightColor, 6, d.Id);
             Grid.SetRow(bar, 2); g.Children.Add(bar);
         }
 
@@ -355,6 +363,7 @@ public sealed class MainWindow : Window
             OpenPanel(d);
         };
         card.MouseRightButtonUp += (_, e) => { TileMenu(card, d); e.Handled = true; };
+        Ui.Lift(card);
         return card;
     }
 
@@ -378,7 +387,7 @@ public sealed class MainWindow : Window
         var list = new StackPanel { Margin = new Thickness(6) };
         var popup = new Popup
         {
-            PlacementTarget = target, Placement = PlacementMode.MousePoint, StaysOpen = false, AllowsTransparency = true,
+            PlacementTarget = target, Placement = PlacementMode.MousePoint, StaysOpen = false, AllowsTransparency = true, PopupAnimation = PopupAnimation.Fade,
             Child = new Border { Child = list, Background = new SolidColorBrush(Color.FromRgb(0x22, 0x22, 0x23)), CornerRadius = new CornerRadius(12), BorderBrush = Ui.Border, BorderThickness = new Thickness(1) },
         };
         void Add(string glyph, string text, Action act)
@@ -387,8 +396,7 @@ public sealed class MainWindow : Window
             row.Children.Add(Ui.Icon(glyph, 13, Ui.Coral));
             var l = Ui.Label(text, 13); l.Margin = new Thickness(10, 0, 0, 0); row.Children.Add(l);
             var b = new Border { Child = row, Height = 32, Padding = new Thickness(10, 0, 14, 0), CornerRadius = new CornerRadius(8), Background = Brushes.Transparent };
-            b.MouseEnter += (_, _) => b.Background = Ui.FillHover;
-            b.MouseLeave += (_, _) => b.Background = Brushes.Transparent;
+            Ui.HoverFill(b, Brushes.Transparent, Ui.FillHover);
             list.Children.Add(Ui.Plain(b, () => { popup.IsOpen = false; act(); }));
         }
         Add(fav ? "\uE8D9" : "\uE734", fav ? "Убрать из избранного" : "В избранное", () => home.ToggleFavorite(d));

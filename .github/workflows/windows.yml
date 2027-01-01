@@ -20,7 +20,7 @@ jobs:
         with:
           dotnet-version: "8.0.x"
       - name: Собрать
-        run: dotnet publish src/Deskly/Deskly.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o out
+        run: dotnet publish src/Deskly/Deskly.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:PublishReadyToRun=true -o out
       - name: Упаковать
         shell: pwsh
         run: Compress-Archive -Path out/Deskly.exe -DestinationPath Deskly-Windows.zip
@@ -36,6 +36,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          ver="${GITHUB_REF_NAME#windows-v}"
+          # в заметки — только раздел этой версии из CHANGELOG.md
+          awk -v v="$ver" '$0 ~ "^## "v"( |$)" {f=1; next} /^## / && f {exit} f' CHANGELOG.md > notes.md
+          [ -s notes.md ] || cp CHANGELOG.md notes.md
+          # 0.x — пробные; с 1.0 — обычные выпуски. «Последним» на GitHub остаётся выпуск для Mac.
+          pre=""; case "$ver" in 0.*) pre="--prerelease";; esac
           gh release create "$GITHUB_REF_NAME" out/Deskly.exe Deskly-Windows.zip \
-            --title "Deskly ${GITHUB_REF_NAME#windows-} для Windows" \
-            --notes-file CHANGELOG.md --prerelease
+            --title "Deskly $ver для Windows" --notes-file notes.md $pre --latest=false

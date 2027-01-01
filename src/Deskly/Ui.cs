@@ -5,6 +5,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Shapes;
 
 namespace Deskly;
@@ -76,7 +77,78 @@ public static class Ui
         b.Template = PlainTemplate;
         b.Click += (_, e) => { e.Handled = true; click(); };
         if (tip != null) b.ToolTip = tip;
+        Press(b);
         return b;
+    }
+
+    // MARK: анимации — короткие, с плавным торможением, как в macOS
+
+    public static readonly IEasingFunction Ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+    static readonly IEasingFunction Spring = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.35 };
+
+    static Duration Ms(int ms) => new(TimeSpan.FromMilliseconds(ms));
+
+    static ScaleTransform ScaleOf(UIElement e)
+    {
+        if (e.RenderTransform is ScaleTransform st && !st.IsFrozen) return st;
+        st = new ScaleTransform(1, 1);
+        e.RenderTransform = st;
+        e.RenderTransformOrigin = new Point(0.5, 0.5);
+        return st;
+    }
+
+    public static void ScaleTo(UIElement e, double to, int ms, IEasingFunction? ease = null)
+    {
+        var st = ScaleOf(e);
+        var a = new DoubleAnimation(to, Ms(ms)) { EasingFunction = ease ?? Ease };
+        st.BeginAnimation(ScaleTransform.ScaleXProperty, a);
+        st.BeginAnimation(ScaleTransform.ScaleYProperty, a);
+    }
+
+    /// «Нажатие»: кнопка чуть сжимается и пружинит обратно
+    static void Press(FrameworkElement b)
+    {
+        double Small() => b.ActualWidth > 220 ? 0.985 : b.ActualWidth > 80 ? 0.96 : 0.9;
+        b.PreviewMouseLeftButtonDown += (_, _) => ScaleTo(b, Small(), 90);
+        b.PreviewMouseLeftButtonUp += (_, _) => ScaleTo(b, 1, 260, Spring);
+        b.MouseLeave += (_, _) => ScaleTo(b, 1, 200);
+    }
+
+    /// Плавная смена цвета фона
+    public static void ColorTo(Border b, Color to, int ms = 160)
+    {
+        if (b.Background is not SolidColorBrush sb || sb.IsFrozen || ReferenceEquals(sb, Fill) || ReferenceEquals(sb, FillHover))
+        {
+            sb = new SolidColorBrush((b.Background as SolidColorBrush)?.Color ?? Colors.Transparent);
+            b.Background = sb;
+        }
+        sb.BeginAnimation(SolidColorBrush.ColorProperty, new ColorAnimation(to, Ms(ms)) { EasingFunction = Ease });
+    }
+
+    /// Подсветка при наведении — плавно
+    public static void HoverFill(Border b, Brush normal, Brush hover)
+    {
+        var n = ((SolidColorBrush)normal).Color; var h = ((SolidColorBrush)hover).Color;
+        b.Background = new SolidColorBrush(n);
+        b.MouseEnter += (_, _) => ColorTo(b, h);
+        b.MouseLeave += (_, _) => ColorTo(b, n, 240);
+    }
+
+    /// Появление: из прозрачного, чуть снизу
+    public static void FadeIn(UIElement e, double dy = 10, int ms = 260)
+    {
+        var tt = new TranslateTransform(0, dy);
+        e.RenderTransform = tt;
+        e.Opacity = 0;
+        e.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, Ms(ms)) { EasingFunction = Ease });
+        tt.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(dy, 0, Ms(ms + 60)) { EasingFunction = Ease });
+    }
+
+    /// Плитка при наведении чуть приподнимается
+    public static void Lift(FrameworkElement e)
+    {
+        e.MouseEnter += (_, _) => ScaleTo(e, 1.015, 180);
+        e.MouseLeave += (_, _) => ScaleTo(e, 1, 220);
     }
 
     static readonly ControlTemplate PlainTemplate = BuildPlainTemplate();
@@ -88,11 +160,7 @@ public static class Ui
     }
 
     /// Подсветка при наведении для тёмных кнопок
-    static void Hover(Border b, Brush normal)
-    {
-        b.MouseEnter += (_, _) => { if (b.Background == normal) b.Background = FillHover; };
-        b.MouseLeave += (_, _) => { if (b.Background == FillHover) b.Background = normal; };
-    }
+    static void Hover(Border b, Brush normal) => HoverFill(b, normal, FillHover);
 
     /// Круглая кнопка питания: включено — коралловая, выключено — тёмная
     public static Button Power(bool on, Action click, double size = 34)
@@ -199,6 +267,7 @@ public static class Ui
         var popup = new Popup
         {
             PlacementTarget = bg, Placement = PlacementMode.Bottom, StaysOpen = false, AllowsTransparency = true, VerticalOffset = 4,
+            PopupAnimation = PopupAnimation.Fade,
             Child = new Border
             {
                 Child = new ScrollViewer { Content = list, MaxHeight = 320, VerticalScrollBarVisibility = ScrollBarVisibility.Auto },
@@ -213,8 +282,7 @@ public static class Ui
             if (isSel) { var check = Icon("\uE73E", 12, Coral); DockPanel.SetDock(check, Dock.Right); item.Children.Add(check); }
             item.Children.Add(Label(title, 13, isSel ? FontWeights.SemiBold : FontWeights.Normal));
             var ib = new Border { Child = item, Height = 32, Padding = new Thickness(10, 0, 10, 0), CornerRadius = new CornerRadius(8), Background = Brushes.Transparent };
-            ib.MouseEnter += (_, _) => ib.Background = FillHover;
-            ib.MouseLeave += (_, _) => ib.Background = Brushes.Transparent;
+            HoverFill(ib, Brushes.Transparent, FillHover);
             list.Children.Add(Plain(ib, () => { popup.IsOpen = false; pick(id); }));
         }
         var grid = new Grid();
@@ -224,13 +292,24 @@ public static class Ui
     }
 
     /// Полоска-индикатор яркости на плитке, как на Mac: только показывает, не двигается
-    public static FrameworkElement LevelBar(double level, Color color, double height = 6)
+    static readonly Dictionary<string, double> lastLevel = new();
+
+    /// key — чтобы при перерисовке полоска плавно доезжала от прежнего значения
+    public static FrameworkElement LevelBar(double level, Color color, double height = 6, string? key = null)
     {
         var grid = new Grid { Height = height, IsHitTestVisible = false };
         grid.Children.Add(new Border { CornerRadius = new CornerRadius(height / 2), Background = Fill });
         var fill = new Border { CornerRadius = new CornerRadius(height / 2), Background = new SolidColorBrush(color), HorizontalAlignment = HorizontalAlignment.Left };
         grid.Children.Add(fill);
-        grid.SizeChanged += (_, _) => fill.Width = level > 0 ? Math.Max(height, grid.ActualWidth * Math.Clamp(level, 0, 100) / 100) : 0;
+        double W(double lv) => lv > 0 ? Math.Max(height, grid.ActualWidth * Math.Clamp(lv, 0, 100) / 100) : 0;
+        grid.SizeChanged += (_, e) =>
+        {
+            var from = key != null && lastLevel.TryGetValue(key, out var prev) ? prev : level;
+            if (key != null) lastLevel[key] = level;
+            if (e.PreviousSize.Width > 0 || Math.Abs(from - level) < 0.5) { fill.BeginAnimation(FrameworkElement.WidthProperty, null); fill.Width = W(level); return; }
+            fill.Width = W(from);
+            fill.BeginAnimation(FrameworkElement.WidthProperty, new DoubleAnimation(W(from), W(level), Ms(380)) { EasingFunction = Ease });
+        };
         return grid;
     }
 
@@ -406,9 +485,28 @@ public static class Ui
     /// Переключатель-«тумблер»
     public static FrameworkElement Switch(bool on, Action<bool> changed)
     {
-        var knob = new Ellipse { Width = 20, Height = 20, Fill = Brushes.White, HorizontalAlignment = on ? HorizontalAlignment.Right : HorizontalAlignment.Left, Margin = new Thickness(3) };
-        var track = new Border { Width = 46, Height = 26, CornerRadius = new CornerRadius(13), Background = on ? Coral : FillHover, Child = knob, VerticalAlignment = VerticalAlignment.Center };
-        return Plain(track, () => changed(!on));
+        var shift = new TranslateTransform(on ? 20 : 0, 0);
+        var knob = new Ellipse
+        {
+            Width = 20, Height = 20, Fill = Brushes.White, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(3), RenderTransform = shift,
+            Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 4, ShadowDepth = 1, Opacity = 0.3 },
+        };
+        var track = new Border
+        {
+            Width = 46, Height = 26, CornerRadius = new CornerRadius(13), Child = knob, VerticalAlignment = VerticalAlignment.Center,
+            Background = new SolidColorBrush(((SolidColorBrush)(on ? Coral : FillHover)).Color),
+        };
+        var busy = false;
+        // ручка доезжает, цвет перетекает — и только потом применяем
+        return Plain(track, () =>
+        {
+            if (busy) return;
+            busy = true;
+            var a = new DoubleAnimation(on ? 0 : 20, Ms(170)) { EasingFunction = Ease };
+            a.Completed += (_, _) => changed(!on);
+            shift.BeginAnimation(TranslateTransform.XProperty, a);
+            ColorTo(track, ((SolidColorBrush)(on ? FillHover : Coral)).Color, 170);
+        });
     }
 
     // MARK: настройки — карточки со строками, как на Mac
@@ -460,8 +558,7 @@ public static class Ui
         d.Children.Add(text);
         if (click == null) return d;
         var bg = new Border { Child = d, Background = Brushes.Transparent, Cursor = Cursors.Hand };
-        bg.MouseEnter += (_, _) => bg.Background = Fill;
-        bg.MouseLeave += (_, _) => bg.Background = Brushes.Transparent;
+        HoverFill(bg, Brushes.Transparent, Fill);
         return Plain(bg, click);
     }
 
@@ -474,6 +571,21 @@ public static class Ui
         double r = size / 2 - thickness / 2, c = size / 2, a = fraction * 2 * Math.PI;
         var fig = new PathFigure { StartPoint = new Point(c, c - r) };
         fig.Segments.Add(new ArcSegment(new Point(c + r * Math.Sin(a), c - r * Math.Cos(a)), new Size(r, r), 0, fraction > 0.5, SweepDirection.Clockwise, true));
+        var geo = new PathGeometry(); geo.Figures.Add(fig);
+        return new Path { Data = geo, Stroke = new SolidColorBrush(color), StrokeThickness = thickness, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round };
+    }
+
+    /// Половина кольца от верха: справа (по часовой) или слева (против); fraction — доля половины
+    public static Shape HalfArc(double size, double fraction, Color color, bool left, double thickness = 5)
+    {
+        fraction = Math.Clamp(fraction, 0.03, 1);
+        double r = size / 2 - thickness / 2, c = size / 2;
+        // как на Mac: небольшой зазор сверху и снизу между половинами
+        double a0 = 0.012 * 2 * Math.PI, a = a0 + fraction * 0.476 * 2 * Math.PI;
+        double sx = left ? -1 : 1;
+        var fig = new PathFigure { StartPoint = new Point(c + sx * r * Math.Sin(a0), c - r * Math.Cos(a0)) };
+        fig.Segments.Add(new ArcSegment(new Point(c + sx * r * Math.Sin(a), c - r * Math.Cos(a)), new Size(r, r), 0, false,
+            left ? SweepDirection.Counterclockwise : SweepDirection.Clockwise, true));
         var geo = new PathGeometry(); geo.Figures.Add(fig);
         return new Path { Data = geo, Stroke = new SolidColorBrush(color), StrokeThickness = thickness, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round };
     }

@@ -28,6 +28,9 @@ public sealed class App : Application
             Log(e.Exception.ToString());
             e.Handled = true;
         };
+        // ошибки в фоновых задачах и вне потока интерфейса — в журнал, а не молча
+        TaskScheduler.UnobservedTaskException += (_, e) => { Log("фоновая задача: " + e.Exception); e.SetObserved(); };
+        AppDomain.CurrentDomain.UnhandledException += (_, e) => Log("необработанная ошибка: " + e.ExceptionObject);
         app.Startup += (_, _) => app.Begin(args.Contains("--background"));
         app.Run();
     }
