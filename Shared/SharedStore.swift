@@ -9,7 +9,7 @@ enum SharedStore {
         (Bundle.main.object(forInfoDictionaryKey: "AppGroupID") as? String) ?? "yandexhome"
 
     /// Имя приложения
-    static var appTitle: String { "LightHub" }
+    static var appTitle: String { "Deskly" }
 
     static var defaults: UserDefaults { UserDefaults(suiteName: groupID) ?? .standard }
 

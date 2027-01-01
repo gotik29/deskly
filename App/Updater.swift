@@ -11,7 +11,7 @@ import Foundation
 @MainActor
 final class Updater: ObservableObject {
     static let shared = Updater()
-    static let repo = "gotik29/lighthub"
+    static let repo = "gotik29/deskly"
 
     enum State: Equatable { case idle, checking, updating, failed(String) }
 
@@ -64,7 +64,7 @@ final class Updater: ObservableObject {
             return
         }
         state = .updating
-        let log = NSTemporaryDirectory() + "lighthub-update.log"
+        let log = NSTemporaryDirectory() + "deskly-update.log"
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/zsh")
         // nohup: build.sh закрывает само приложение, а сборка должна доработать

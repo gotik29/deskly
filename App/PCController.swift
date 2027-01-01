@@ -4,7 +4,7 @@
 import AppKit
 import Foundation
 
-fileprivate let logPath = NSTemporaryDirectory() + "lighthub-pc.log"
+fileprivate let logPath = NSTemporaryDirectory() + "deskly-pc.log"
 
 fileprivate func log(_ text: String) {
     let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd HH:mm:ss"

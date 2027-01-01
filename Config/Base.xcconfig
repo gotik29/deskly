@@ -1,12 +1,12 @@
-// Общие настройки сборки LightHub. Свои значения не пишите сюда —
+// Общие настройки сборки Deskly. Свои значения не пишите сюда —
 // scripts/build.sh сам создаст Signing.xcconfig с вашей командой разработчика.
 
-APP_BUNDLE_NAME = lighthub
+APP_BUNDLE_NAME = deskly
 // группа приложений (общие данные приложения и виджета); по умолчанию — как идентификатор
 APP_GROUP_NAME = $(APP_BUNDLE_NAME)
-APP_PRODUCT_NAME = LightHub
-APP_EXECUTABLE = LightHub
-WIDGET_EXECUTABLE = LightHubWidget
+APP_PRODUCT_NAME = Deskly
+APP_EXECUTABLE = Deskly
+WIDGET_EXECUTABLE = DesklyWidget
 BUNDLE_PREFIX = com.example
 
 #include? "../Signing.xcconfig"

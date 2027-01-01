@@ -359,7 +359,7 @@ struct RingItem: View {
                         HStack {
                             Spacer(minLength: 0)
                             if widgetPreviewRender { moreBadge } else {
-                                Link(destination: URL(string: "lighthub://device?id=\(tile.id)")!) { moreBadge }
+                                Link(destination: URL(string: "deskly://device?id=\(tile.id)")!) { moreBadge }
                             }
                         }
                         Spacer(minLength: 0)

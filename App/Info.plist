@@ -26,9 +26,10 @@
 	<array>
 		<dict>
 			<key>CFBundleURLName</key>
-			<string>lighthub.links</string>
+			<string>deskly.links</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
+				<string>deskly</string>
 				<string>lighthub</string>
 				<string>yandexhome</string>
 				<string>wakepc</string>

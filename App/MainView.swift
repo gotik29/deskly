@@ -43,7 +43,7 @@ struct MainView: View {
                 Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 34, height: 34)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(SharedStore.appTitle).font(.system(size: 17, weight: .bold, design: .rounded))
-                    Text("управление светом").font(.system(size: 11)).foregroundStyle(.secondary)
+                    Text("свет и рабочее место").font(.system(size: 11)).foregroundStyle(.secondary)
                 }
             }
             .padding(.horizontal, 16).padding(.top, 38).padding(.bottom, 18)

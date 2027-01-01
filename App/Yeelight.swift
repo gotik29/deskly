@@ -358,4 +358,4 @@ final class Yeelight: ObservableObject {
 
 }
 
-let syncLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "lighthub", category: "sync")
+let syncLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "deskly", category: "sync")

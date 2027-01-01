@@ -1,5 +1,5 @@
 # Проект Xcode генерируется командой `xcodegen` (scripts/build.sh делает это сам).
-name: LightHub
+name: Deskly
 options:
   deploymentTarget:
     macOS: "15.0"
@@ -16,7 +16,7 @@ settings:
     ENABLE_HARDENED_RUNTIME: NO
 
 targets:
-  LightHub:
+  Deskly:
     type: application
     platform: macOS
     sources:
@@ -46,18 +46,18 @@ targets:
         NSLocalNetworkUsageDescription: Нужно, чтобы управлять лампами Yeelight по домашней сети и включать домашний ПК.
         NSAppleEventsUsageDescription: Нужно, чтобы подключать VPN до дома в Tunnelblick перед включением ПК.
         CFBundleURLTypes:
-          - CFBundleURLName: lighthub.links
-            CFBundleURLSchemes: [lighthub, yandexhome, wakepc]
+          - CFBundleURLName: deskly.links
+            CFBundleURLSchemes: [deskly, lighthub, yandexhome, wakepc]
     entitlements:
-      path: App/LightHub.entitlements
+      path: App/Deskly.entitlements
       properties:
         com.apple.security.network.client: true
         com.apple.security.application-groups:
           - $(TeamIdentifierPrefix)$(APP_GROUP_NAME)
     dependencies:
-      - target: LightHubWidget
+      - target: DesklyWidget
 
-  LightHubWidget:
+  DesklyWidget:
     type: app-extension
     platform: macOS
     sources:
@@ -82,7 +82,7 @@ targets:
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     entitlements:
-      path: Widget/LightHubWidget.entitlements
+      path: Widget/DesklyWidget.entitlements
       properties:
         com.apple.security.app-sandbox: true
         com.apple.security.network.client: true

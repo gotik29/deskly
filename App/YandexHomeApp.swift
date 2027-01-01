@@ -42,7 +42,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 Task { @MainActor in PCController.shared.wakeAndConnect() }
                 continue
             }
-            if url.scheme == "lighthub" || url.scheme == "yandexhome", url.host == "light" || url.host == "device",
+            if ["deskly", "lighthub", "yandexhome"].contains(url.scheme ?? ""), url.host == "light" || url.host == "device",
                       let id = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "id" })?.value {
                 Task { @MainActor in LightPanel.show(deviceID: id) }
             }
@@ -96,13 +96,13 @@ final class MainWindow: NSObject, NSWindowDelegate {
                              backing: .buffered, defer: false)
             w.minSize = NSSize(width: 860, height: 560)
             w.collectionBehavior.insert(.fullScreenPrimary)
-            w.setFrameAutosaveName("LightHubMain")
+            w.setFrameAutosaveName("DesklyMain")
             w.titlebarAppearsTransparent = true
             w.titleVisibility = .hidden
             w.isMovableByWindowBackground = true
             w.isReleasedWhenClosed = false
             w.contentView = host
-            if !w.setFrameUsingName("LightHubMain") { w.center() }
+            if !w.setFrameUsingName("DesklyMain") { w.center() }
             w.delegate = self
             window = w
         }

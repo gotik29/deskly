@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Сборка и установка LightHub в ~/Applications.
+# Сборка и установка Deskly в ~/Applications.
 # Нужны Xcode (из App Store), xcodegen (brew install xcodegen) и вход в Apple ID
 # в Xcode → Settings → Accounts (бесплатного аккаунта достаточно).
 #   ./scripts/build.sh            — собрать и установить
@@ -34,14 +34,14 @@ fi
 xcodegen generate --quiet
 
 # имена берём из настроек сборки (у личной сборки автора они другие)
-SETTINGS=$(xcodebuild -project LightHub.xcodeproj -target LightHub -configuration Release -showBuildSettings 2>/dev/null)
+SETTINGS=$(xcodebuild -project Deskly.xcodeproj -target Deskly -configuration Release -showBuildSettings 2>/dev/null)
 get() { echo "$SETTINGS" | sed -n "s/^ *$1 = //p" | head -1 }
 PRODUCT="$(get FULL_PRODUCT_NAME)"
 EXE="$(get EXECUTABLE_NAME)"
 TEAM="$(get DEVELOPMENT_TEAM)"
 GROUP="$TEAM.$(get APP_GROUP_NAME)"
 
-xcodebuild -project LightHub.xcodeproj -scheme LightHub -configuration Release \
+xcodebuild -project Deskly.xcodeproj -scheme Deskly -configuration Release \
   -derivedDataPath build.noindex -allowProvisioningUpdates -quiet build
 
 APP="build.noindex/Build/Products/Release/$PRODUCT"
