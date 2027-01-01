@@ -87,7 +87,8 @@ public static class Ui
     /// Кнопка-капсула: основная — коралловая, второстепенная — тёмная
     public static Button Pill(string text, Action click, bool primary = false, string? glyph = null)
     {
-        var row = new StackPanel { Orientation = Orientation.Horizontal };
+        // По центру — кнопка может быть растянута на всю ширину
+        var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
         if (glyph != null) row.Children.Add(new Border { Margin = new Thickness(0, 0, 8, 0), Child = Icon(glyph, 13, primary ? Brushes.White : Text) });
         row.Children.Add(Label(text, 13, FontWeights.SemiBold, primary ? Brushes.White : Text));
         return Plain(new Border
@@ -95,6 +96,34 @@ public static class Ui
             Child = row, Padding = new Thickness(14, 7, 14, 7), CornerRadius = new CornerRadius(16),
             Background = primary ? Coral : Fill, BorderBrush = primary ? Brushes.Transparent : Border, BorderThickness = new Thickness(1),
         }, click);
+    }
+
+    /// Поле ввода в стиле Deskly: скруглённое, без системной синей рамки; в фокусе рамка коралловая
+    public static (Border box, TextBox input) Input(string placeholder = "")
+    {
+        var input = new TextBox
+        {
+            Background = Brushes.Transparent, Foreground = Text, CaretBrush = Coral, BorderThickness = new Thickness(0),
+            FontFamily = Font, FontSize = 14, VerticalContentAlignment = VerticalAlignment.Center,
+            SelectionBrush = Coral, FocusVisualStyle = null,
+        };
+        var hint = new TextBlock
+        {
+            Text = placeholder, Foreground = Secondary, FontFamily = Font, FontSize = 14, IsHitTestVisible = false,
+            VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(2, 0, 0, 0),
+        };
+        var grid = new Grid();
+        grid.Children.Add(hint); grid.Children.Add(input);
+        var box = new Border
+        {
+            Child = grid, Background = Card, CornerRadius = new CornerRadius(12), BorderBrush = Border,
+            BorderThickness = new Thickness(1), Padding = new Thickness(12, 9, 12, 9), Cursor = Cursors.IBeam,
+        };
+        input.TextChanged += (_, _) => hint.Visibility = input.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        input.GotKeyboardFocus += (_, _) => box.BorderBrush = Coral;
+        input.LostKeyboardFocus += (_, _) => box.BorderBrush = Border;
+        box.MouseLeftButtonDown += (_, _) => input.Focus();
+        return (box, input);
     }
 
     /// Горизонтальная полоса яркости цветом света; тянуть мышью

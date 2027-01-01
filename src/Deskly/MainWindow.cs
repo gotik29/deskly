@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 
 namespace Deskly;
@@ -204,32 +205,44 @@ public sealed class MainWindow : Window
     UIElement TokenView()
     {
         var p = new StackPanel { Width = 520, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
-        p.Children.Add(Ui.Label("Подключите Умный дом", 24, FontWeights.Bold));
-        p.Children.Add(Ui.Label("Яндекса — займёт минуту", 14, null, Ui.Secondary));
+        p.Children.Add(new TextBlock { Text = "Подключите Умный дом Яндекса", FontSize = 26, FontWeight = FontWeights.Bold, Foreground = Ui.Text, FontFamily = Ui.Font, TextWrapping = TextWrapping.Wrap });
+        p.Children.Add(new TextBlock { Text = "Это займёт минуту", FontSize = 14, Foreground = Ui.Secondary, FontFamily = Ui.Font, Margin = new Thickness(0, 4, 0, 8) });
         void Step(string n, string t)
         {
-            var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 14, 0, 0) };
-            row.Children.Add(new Border { Width = 24, Height = 24, CornerRadius = new CornerRadius(12), Background = Ui.Fill, Child = Ui.Label(n, 12, FontWeights.Bold), Margin = new Thickness(0, 0, 10, 0) });
-            row.Children.Add(new TextBlock { Text = t, Foreground = Ui.Text, TextWrapping = TextWrapping.Wrap, Width = 470, FontFamily = Ui.Font, FontSize = 13, VerticalAlignment = VerticalAlignment.Center });
+            var row = new Grid { Margin = new Thickness(0, 14, 0, 0) };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(36) });
+            row.ColumnDefinitions.Add(new ColumnDefinition());
+            var num = Ui.Label(n, 12, FontWeights.Bold);
+            num.HorizontalAlignment = HorizontalAlignment.Center;
+            var circle = new Border { Width = 24, Height = 24, CornerRadius = new CornerRadius(12), Background = Ui.Fill, BorderBrush = Ui.Border, BorderThickness = new Thickness(1), Child = num, VerticalAlignment = VerticalAlignment.Top, HorizontalAlignment = HorizontalAlignment.Left };
+            var text = new TextBlock { Text = t, Foreground = Ui.Text, TextWrapping = TextWrapping.Wrap, FontFamily = Ui.Font, FontSize = 14, LineHeight = 20, Margin = new Thickness(0, 2, 0, 0) };
+            Grid.SetColumn(text, 1);
+            row.Children.Add(circle); row.Children.Add(text);
             p.Children.Add(row);
         }
         Step("1", "Нажмите кнопку — откроется страница Яндекса. Войдите и разрешите доступ к Умному дому.");
-        p.Children.Add(new Border { Height = 10 });
-        p.Children.Add(Ui.Pill("Получить ключ на Яндексе", () => Process.Start(new ProcessStartInfo(YandexApi.AuthUrl) { UseShellExecute = true }), true, "\uE8A7"));
+        var getKey = Ui.Pill("Получить ключ на Яндексе", () => Process.Start(new ProcessStartInfo(YandexApi.AuthUrl) { UseShellExecute = true }), true, "\uE8A7");
+        getKey.Margin = new Thickness(36, 12, 0, 0);
+        p.Children.Add(getKey);
         Step("2", "Яндекс покажет ключ (начинается на «y0_»). Скопируйте его.");
-        Step("3", "Вставьте сюда и нажмите «Подключить».");
-        var box = new TextBox { Margin = new Thickness(0, 14, 0, 0), Padding = new Thickness(8), FontSize = 13, Background = Ui.Card, Foreground = Ui.Text, BorderBrush = Ui.Border };
-        p.Children.Add(box);
-        var error = new TextBlock { Foreground = new SolidColorBrush(Color.FromRgb(255, 159, 10)), Margin = new Thickness(0, 8, 0, 0), TextWrapping = TextWrapping.Wrap };
+        Step("3", "Вставьте ключ сюда и нажмите «Подключить».");
+        var (field, box) = Ui.Input("y0_…");
+        field.Margin = new Thickness(36, 12, 0, 0);
+        p.Children.Add(field);
+        var error = new TextBlock { Foreground = new SolidColorBrush(Color.FromRgb(255, 159, 10)), FontFamily = Ui.Font, Margin = new Thickness(36, 8, 0, 0), TextWrapping = TextWrapping.Wrap };
         p.Children.Add(error);
-        p.Children.Add(Ui.Pill("Подключить", async () =>
+        async Task Connect()
         {
             error.Text = "Проверяю…";
             var e = await home.SaveToken(box.Text);
             error.Text = e ?? "";
             if (e == null) { home.Start(); Render(); }
-        }, true));
-        p.Children.Add(new TextBlock { Text = "Ключ хранится только на этом компьютере и даёт доступ только к Умному дому.", Foreground = Ui.Secondary, Margin = new Thickness(0, 16, 0, 0), TextWrapping = TextWrapping.Wrap, FontSize = 11 });
+        }
+        box.KeyDown += (_, e) => { if (e.Key == Key.Enter) _ = Connect(); };
+        var connect = Ui.Pill("Подключить", () => _ = Connect(), true);
+        connect.Margin = new Thickness(36, 4, 0, 0);
+        p.Children.Add(connect);
+        p.Children.Add(new TextBlock { Text = "Ключ хранится только на этом компьютере и даёт доступ только к Умному дому.", Foreground = Ui.Secondary, FontFamily = Ui.Font, Margin = new Thickness(36, 16, 0, 0), TextWrapping = TextWrapping.Wrap, FontSize = 11 });
         return p;
     }
 
