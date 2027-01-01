@@ -99,8 +99,6 @@ final class MainWindow: NSObject, NSWindowDelegate {
                              styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                              backing: .buffered, defer: false)
             w.minSize = NSSize(width: 860, height: 560)
-            w.isOpaque = false
-            w.backgroundColor = .clear
             w.collectionBehavior.insert(.fullScreenPrimary)
             w.setFrameAutosaveName("DesklyMain")
             w.titlebarAppearsTransparent = true

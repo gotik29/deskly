@@ -34,8 +34,7 @@ struct MainView: View {
                 }
             }
         }
-        // полупрозрачный фон окна: сквозь него мягко видны обои — стеклу есть что преломлять
-        .background(WindowBackdrop())
+        .background(HomeStyle.background)
         .focusEffectDisabled()
     }
 
@@ -95,20 +94,22 @@ struct MainView: View {
         return Button { withAnimation(.spring(duration: 0.35, bounce: 0.25)) { section = s } } label: {
             HStack(spacing: 10) {
                 Image(systemName: symbol).font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(selected ? Color.white : HomeStyle.coral)
+                    .foregroundStyle(HomeStyle.coral)
                     .frame(width: 20)
                 Text(title).font(.system(size: 13, weight: .medium)).lineLimit(1)
-                    .foregroundStyle(selected ? Color.white : HomeStyle.text)
+                    .foregroundStyle(HomeStyle.text)
+                    .fontWeight(selected ? .semibold : .medium)
                 Spacer(minLength: 0)
                 if badge > 0 {
-                    Text("\(badge)").font(HomeStyle.mono(11)).foregroundStyle(selected ? Color.white.opacity(0.9) : .secondary)
+                    Text("\(badge)").font(HomeStyle.mono(11)).foregroundStyle(.secondary)
                 }
             }
             .padding(.horizontal, 10).frame(height: 32)
             .background {
                 if selected {
-                    GlassShape(shape: RoundedRectangle(cornerRadius: 10, style: .continuous),
-                               tint: HomeStyle.coral.opacity(0.9), interactive: true, fallback: HomeStyle.coral)
+                    // стекло с тонкой коралловой обводкой (без сплошной заливки)
+                    GlassShape(shape: RoundedRectangle(cornerRadius: 10, style: .continuous), interactive: true)
+                        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(HomeStyle.coral, lineWidth: 1.5))
                         .matchedGeometryEffect(id: "selection", in: selection)
                 }
             }

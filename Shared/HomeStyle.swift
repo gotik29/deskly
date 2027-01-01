@@ -165,11 +165,10 @@ struct TileBackground: View {
     }
 
     var body: some View {
-        // Liquid Glass (macOS 26+): стекло, чуть подкрашенное светом включённого устройства
-        let tint: Color? = isOn ? colors[0].opacity(0.18) : nil
-        let fallback: Color = isOn ? HomeStyle.onFill : HomeStyle.offFill
-        return GlassShape(shape: shape, tint: tint, fallback: fallback)
-            .overlay { ring }
+        // заливка — обычная тёмная (подкраска стекла цветом света перекрашивала всю плитку);
+        // цвет света — только в рамке
+        return shape.fill(isOn ? HomeStyle.onFill : HomeStyle.offFill)
+            .overlay { if isOn { ring } else { shape.strokeBorder(HomeStyle.border, lineWidth: 1) } }
     }
 
     @ViewBuilder private var ring: some View {
