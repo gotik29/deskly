@@ -111,11 +111,13 @@ struct SettingsView: View {
                         .padding(11)
                     }
 
-                    section("Любимые цвета", "paintpalette.fill") {
+                    // один набор цветов — и для «любимых» в панелях ламп, и для «Один цвет»
+                    section("Цвета", "paintpalette.fill") {
                         FavoriteColorsSettingsRow()
-                    }
-
-                    section("Один цвет", "paintpalette") {
+                        Divider().padding(.leading, 11)
+                        Text("Эти же цвета — в панели каждой лампы («Любимые») и в «Один цвет»: в окне и в виджете. Ниже — какие лампы перекрашивает «Один цвет».")
+                            .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                            .padding(.horizontal, 11).padding(.top, 10)
                         OneColorSettings()
                     }
 

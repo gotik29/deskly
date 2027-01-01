@@ -419,7 +419,7 @@ struct FavoriteColorsSettingsRow: View {
     @State private var show = false
     var body: some View {
         HStack(spacing: 9) {
-            Text("Цвета").font(.system(size: 13, weight: .medium)).foregroundStyle(HomeStyle.text)
+            Text("Набор цветов").font(.system(size: 13, weight: .medium)).foregroundStyle(HomeStyle.text)
             Spacer()
             ForEach(favs.indices, id: \.self) { i in
                 Button { slot = i; show = true } label: {
