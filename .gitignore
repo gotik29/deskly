@@ -1,0 +1,6 @@
+build.noindex/
+*.xcodeproj/
+Signing.xcconfig
+Personal/
+.DS_Store
+xcuserdata/
