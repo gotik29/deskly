@@ -53,6 +53,25 @@ final class ScreenSync: NSObject, ObservableObject {
         }
     }
 
+    /// Экраны для выбора: номер и название («LG UltraFine», «Встроенный дисплей Retina»)
+    static var screens: [(id: UInt32, name: String)] {
+        NSScreen.screens.compactMap { s in
+            guard let n = s.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber else { return nil }
+            return (n.uint32Value, s.localizedName)
+        }
+    }
+
+    /// Выбрали другой экран — если подсветка уже идёт, переключаемся сразу
+    func selectScreen(_ id: UInt32) {
+        SharedStore.screenSyncDisplay = id
+        guard enabled else { return }
+        Task {
+            try? await stream?.stopCapture()
+            stream = nil
+            do { try await startCapture() } catch { fail("Не получилось переключить экран: \(error.localizedDescription)") }
+        }
+    }
+
     func stop() {
         guard enabled else { return }
         enabled = false
@@ -78,8 +97,10 @@ final class ScreenSync: NSObject, ObservableObject {
 
     private func startCapture() async throws {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
-        // лампа стоит на внешнем мониторе — берём его, если он есть
-        guard let display = content.displays.first(where: { CGDisplayIsBuiltin($0.displayID) == 0 }) ?? content.displays.first
+        // экран из настроек; если не выбран или отключён — первый внешний, иначе встроенный
+        let chosen = SharedStore.screenSyncDisplay
+        guard let display = content.displays.first(where: { $0.displayID == chosen })
+                ?? content.displays.first(where: { CGDisplayIsBuiltin($0.displayID) == 0 }) ?? content.displays.first
         else { throw CocoaError(.featureUnsupported) }
         let filter = SCContentFilter(display: display, excludingWindows: [])
         let cfg = SCStreamConfiguration()

@@ -46,6 +46,12 @@ enum SharedStore {
         set { defaults.set(try? JSONEncoder().encode(newValue), forKey: "pcConfig"); reloadWidgets() }
     }
 
+    /// С какого экрана брать цвета для задней подсветки (0 — сам выберет внешний)
+    static var screenSyncDisplay: UInt32 {
+        get { UInt32(defaults.integer(forKey: "screenSyncDisplay")) }
+        set { defaults.set(Int(newValue), forKey: "screenSyncDisplay") }
+    }
+
     /// Лампа, с которой синхронизируется задняя подсветка ("" — не выбрана)
     static var syncLampID: String {
         get { defaults.string(forKey: "syncLampID") ?? "" }

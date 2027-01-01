@@ -168,3 +168,24 @@ struct ToggleRow: View {
         .help(help)
     }
 }
+
+
+/// Выбор экрана, с которого задняя подсветка берёт цвета
+struct ScreenPicker: View {
+    @State private var selected = SharedStore.screenSyncDisplay
+    var body: some View {
+        let screens = ScreenSync.screens
+        // не выбран или отключён — показываем тот, что возьмётся сам (первый внешний)
+        let current = screens.contains { $0.id == selected } ? selected
+            : (screens.first { CGDisplayIsBuiltin($0.id) == 0 }?.id ?? screens.first?.id ?? 0)
+        HStack {
+            Text("Экран").font(.system(size: 13, weight: .medium)).foregroundStyle(HomeStyle.text)
+            Spacer()
+            Picker("", selection: Binding(get: { current }, set: { selected = $0; ScreenSync.shared.selectScreen($0) })) {
+                ForEach(screens, id: \.id) { s in Text(s.name).tag(s.id) }
+            }
+            .labelsHidden().frame(maxWidth: 190)
+        }
+        .help("С какого экрана задняя подсветка берёт цвета")
+    }
+}

@@ -721,6 +721,9 @@ struct BackLightControls: View {
                 Rectangle().fill(HomeStyle.border).frame(height: 1)
                 ToggleRow(title: "Цвета экрана", help: "Подсветка повторяет цвета внешнего монитора, яркость 100 %. Пульт работает",
                           isOn: Binding(get: { screen.enabled }, set: { $0 ? screen.start() : screen.stop() }))
+                if ScreenSync.screens.count > 1 {
+                    ScreenPicker()
+                }
                 if let p = screen.problem {
                     Text(p).font(.system(size: 11)).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
                         .onTapGesture {

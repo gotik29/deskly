@@ -146,6 +146,10 @@ struct SettingsView: View {
                         divider
                         toggleRow("Цвета экрана сзади", isOn: Binding(get: { screen.enabled },
                                                                        set: { $0 ? screen.start() : screen.stop() }))
+                        if ScreenSync.screens.count > 1 {
+                            divider
+                            ScreenPicker().padding(.horizontal, 11).frame(height: 44)
+                        }
                     }
 
                     section("Компьютер", "desktopcomputer") {
