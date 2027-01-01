@@ -29,7 +29,7 @@ public sealed partial class MainWindow : Window
         Content = root;
         home.Changed += OnChanged;
         Updater.Shared.Changed += OnChanged;
-        Closed += (_, _) => { home.Changed -= OnChanged; Updater.Shared.Changed -= OnChanged; };
+        Closed += (_, _) => { home.Changed -= OnChanged; Updater.Shared.Changed -= OnChanged; SysMonFor(""); };
         // пока тянут полоску яркости, не перерисовываем — иначе она «вырвется» из-под мыши
         PreviewMouseUp += (_, _) => { if (pendingRender) Dispatcher.InvokeAsync(RenderAuto); };
         // щелчок мимо поля ввода снимает с него фокус (кнопки фокус не берут)
@@ -75,6 +75,7 @@ public sealed partial class MainWindow : Window
         root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(248) });
         root.ColumnDefinitions.Add(new ColumnDefinition());
         var side = Sidebar(); Grid.SetColumn(side, 0); root.Children.Add(side);
+        SysMonFor(section);
         body = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = section switch { "settings" => SettingsView(), "desk" => DeskView(), "widgets" => WidgetsView(), _ => HomeView() } };
         Grid.SetColumn(body, 1); root.Children.Add(body);
         body.ScrollToVerticalOffset(offset);

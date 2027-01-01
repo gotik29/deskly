@@ -148,6 +148,43 @@ public sealed class ClockWidget : DesktopWidget
             }
             case 2:
                 return Analog(now, date);
+            case 3:
+            {
+                // неон: цифры светятся цветом акцента
+                var p = new StackPanel();
+                var t = Text(now.ToString(Config.Seconds ? "HH:mm:ss" : "HH:mm"), 70, FontWeights.SemiBold, new SolidColorBrush(Accent));
+                t.FontFamily = new FontFamily("Cascadia Mono, Consolas"); t.HorizontalAlignment = HorizontalAlignment.Center;
+                t.Effect = new System.Windows.Media.Effects.DropShadowEffect { Color = Accent, BlurRadius = 24, ShadowDepth = 0, Opacity = 1 };
+                p.Children.Add(t);
+                var d = Text(date.ToUpper(), 12, FontWeights.Bold, Dim); d.HorizontalAlignment = HorizontalAlignment.Center; d.Margin = new Thickness(0, 4, 0, 0);
+                p.Children.Add(d);
+                return p;
+            }
+            case 4:
+            {
+                // день недели крупно, дата и время под ним
+                var p = new StackPanel();
+                var day = now.ToString("dddd", Ru); day = char.ToUpper(day[0]) + day[1..];
+                var w = Text(day, 46, FontWeights.SemiBold); w.FontFamily = light;
+                p.Children.Add(w);
+                var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(2, 2, 0, 0) };
+                row.Children.Add(Text(now.ToString("d MMMM", Ru), 17, FontWeights.Medium, Dim));
+                var tm = Text("  ·  " + now.ToString("HH:mm"), 17, FontWeights.SemiBold, new SolidColorBrush(Accent));
+                row.Children.Add(tm);
+                p.Children.Add(row);
+                return p;
+            }
+            case 5:
+            {
+                // минимал: одна строка
+                var row = new StackPanel { Orientation = Orientation.Horizontal };
+                var t = Text(now.ToString("HH:mm"), 28, FontWeights.SemiBold);
+                row.Children.Add(t);
+                var bar = new Border { Width = 2, Height = 22, Background = new SolidColorBrush(Accent), Margin = new Thickness(12, 0, 12, 0), CornerRadius = new CornerRadius(1) };
+                row.Children.Add(bar);
+                row.Children.Add(Text(now.ToString("ddd, d MMM", Ru), 15, FontWeights.Medium, Dim));
+                return row;
+            }
             default:
             {
                 var p = new StackPanel();
@@ -215,7 +252,6 @@ public sealed class MusicWidget : DesktopWidget
     {
         Media.Shared.Changed += QueueRender;
         Media.Shared.Start();
-        Visualizer.Shared.Subscribe();
         frames.Tick += (_, _) => Animate();
     }
 
@@ -223,8 +259,10 @@ public sealed class MusicWidget : DesktopWidget
     {
         frames.Stop();
         Media.Shared.Changed -= QueueRender;
-        Visualizer.Shared.Unsubscribe();
+        if (visSubscribed) { Visualizer.Shared.Unsubscribe(); visSubscribed = false; }
     }
+
+    bool visSubscribed;
 
     void Animate()
     {
@@ -244,7 +282,11 @@ public sealed class MusicWidget : DesktopWidget
         var m = Media.Shared;
         var compact = Config.Style == 1;
         // анимация — только пока играет: в тишине виджет не тратит процессор
-        if (m.Playing) frames.Start(); else frames.Stop();
+        // анимация и захват звука — только если диаграмма видна и что-то играет
+        var showBars = Config.Style != 2;
+        if (m.Playing && showBars) frames.Start(); else frames.Stop();
+        if (showBars && !visSubscribed) { Visualizer.Shared.Subscribe(); visSubscribed = true; }
+        else if (!showBars && visSubscribed) { Visualizer.Shared.Unsubscribe(); visSubscribed = false; }
         var p = new StackPanel { Width = 300 };
 
         // диаграмма: столбики цветом акцента, снизу вверх светлее
@@ -278,6 +320,44 @@ public sealed class MusicWidget : DesktopWidget
             p.Children.Add(row0);
             p.Children.Add(barsRow);
             return p;
+        }
+
+        if (Config.Style == 2)
+        {
+            // мини-строка: обложка, название и кнопка
+            var mini = new DockPanel { Width = 300 };
+            FrameworkElement c2 = m.Cover != null
+                ? new Border { Width = 42, Height = 42, CornerRadius = new CornerRadius(9), Background = new ImageBrush(m.Cover) { Stretch = Stretch.UniformToFill } }
+                : new Border { Width = 42, Height = 42, CornerRadius = new CornerRadius(9), Background = Track, Child = Ui.Icon("\uE8D6", 16, Dim) };
+            DockPanel.SetDock(c2, Dock.Left); mini.Children.Add(c2);
+            var play = Ui.Plain(new Border { Width = 36, Height = 36, CornerRadius = new CornerRadius(18), Background = new SolidColorBrush(Accent), Child = Ui.Icon(m.Playing ? "\uE769" : "\uE768", 13, Brushes.White) }, () => _ = m.PlayPause());
+            DockPanel.SetDock(play, Dock.Right); mini.Children.Add(play);
+            var tx = new StackPanel { Margin = new Thickness(12, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center };
+            tx.Children.Add(Text(m.Title, 13.5, FontWeights.SemiBold));
+            if (!string.IsNullOrEmpty(m.Artist)) tx.Children.Add(Text(m.Artist, 11.5, null, Dim));
+            mini.Children.Add(tx);
+            bars = Array.Empty<Rectangle>();
+            return mini;
+        }
+        if (Config.Style == 3)
+        {
+            // крупная обложка, диаграмма поверх её низа
+            var big = new Grid { Width = 240, Height = 240 };
+            big.Children.Add(m.Cover != null
+                ? new Border { CornerRadius = new CornerRadius(18), Background = new ImageBrush(m.Cover) { Stretch = Stretch.UniformToFill } }
+                : new Border { CornerRadius = new CornerRadius(18), Background = Track, Child = Ui.Icon("\uE8D6", 48, Dim) });
+            var shade = new Border { CornerRadius = new CornerRadius(0, 0, 18, 18), Height = 90, VerticalAlignment = VerticalAlignment.Bottom,
+                Background = new LinearGradientBrush(Color.FromArgb(0, 0, 0, 0), Color.FromArgb(0xB0, 0, 0, 0), 90) };
+            big.Children.Add(shade);
+            stack.Width = 220; stack.Margin = new Thickness(0, 0, 0, 12);
+            foreach (var r in bars) r.Width = (220 - (bars.Length - 1) * 3.0) / bars.Length;
+            barsRow.Margin = new Thickness(0); barsRow.VerticalAlignment = VerticalAlignment.Bottom;
+            big.Children.Add(barsRow);
+            var p3 = new StackPanel { Width = 240 };
+            p3.Children.Add(big);
+            var tt = Text(m.Title, 15, FontWeights.SemiBold); tt.Margin = new Thickness(2, 12, 0, 0); p3.Children.Add(tt);
+            if (!string.IsNullOrEmpty(m.Artist)) { var ar = Text(m.Artist, 12.5, null, Dim); ar.Margin = new Thickness(2, 0, 0, 0); p3.Children.Add(ar); }
+            return p3;
         }
 
         if (compact)
@@ -347,6 +427,28 @@ public sealed class BatteryWidget : DesktopWidget
                 var hint = new TextBlock { Text = "Windows знает заряд подключённых по Bluetooth наушников, мышей, клавиатур и геймпадов.", TextWrapping = TextWrapping.Wrap, Foreground = Dim, FontFamily = Ui.Font, FontSize = 11, Margin = new Thickness(0, 6, 0, 0) };
                 p.Children.Add(hint);
             }
+            return p;
+        }
+        if (Config.Style == 1)
+        {
+            // кольца: заряд по кругу, значок в центре
+            var wrap = new WrapPanel { Width = 280 };
+            foreach (var b in list.Take(8))
+            {
+                var low = b.Percent <= 20;
+                var c = low ? Color.FromRgb(0xFF, 0x45, 0x3A) : Accent;
+                var g = new Grid { Width = 58, Height = 58 };
+                g.Children.Add(new Ellipse { Stroke = Track, StrokeThickness = 5 });
+                g.Children.Add(Ui.Arc(58, Math.Max(0.03, b.Percent / 100.0), c, 5));
+                g.Children.Add(Ui.Icon(b.Glyph, 18, Fore));
+                var col = new StackPanel { Width = 70, Margin = new Thickness(0, 0, 0, 10) };
+                col.Children.Add(g);
+                var pc = Text($"{b.Percent}%", 13, FontWeights.SemiBold, low ? new SolidColorBrush(c) : Fore); pc.HorizontalAlignment = HorizontalAlignment.Center; pc.Margin = new Thickness(0, 6, 0, 0);
+                var nm = Text(b.Name, 10.5, null, Dim); nm.HorizontalAlignment = HorizontalAlignment.Center; nm.MaxWidth = 68;
+                col.Children.Add(pc); col.Children.Add(nm);
+                wrap.Children.Add(col);
+            }
+            p.Children.Add(wrap);
             return p;
         }
         foreach (var b in list)

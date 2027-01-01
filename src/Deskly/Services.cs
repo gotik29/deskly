@@ -285,14 +285,18 @@ public sealed class YandexApi
 public sealed class WidgetConfig
 {
     public string Id { get; set; } = Guid.NewGuid().ToString("N")[..8];
-    /// home | clock | battery | music | rgb
+    /// home | clock | battery | music | rgb | system | fans
     public string Kind { get; set; } = "clock";
     public double Left { get; set; } = double.NaN;
     public double Top { get; set; } = double.NaN;
     /// Непрозрачность фона, 0…1
     public double Opacity { get; set; } = 0.8;
-    /// dark | light | clear
+    /// dark | light | glass | neon | tint | clear
     public string Theme { get; set; } = "dark";
+    /// light | regular | bold | mono
+    public string Font { get; set; } = "regular";
+    /// round | soft | square
+    public string Corners { get; set; } = "round";
     /// Цвет акцента и свечения: −1 — взять из обоев
     public int Accent { get; set; } = -1;
     public bool Glow { get; set; } = true;

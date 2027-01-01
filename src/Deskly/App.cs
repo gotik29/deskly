@@ -214,6 +214,8 @@ public sealed class App : Application
 
     public void Quit()
     {
+        // вентиляторы задавали вручную — вернуть управление плате, чтобы не остались «тихими» без Deskly
+        if (SysMon.Shared.ManualFans) { try { Task.Run(() => SysMon.Shared.SetAllFans(null)).Wait(3000); } catch { } }
         // цвета экрана — вернуть подсветку, какой она была до них
         if (ScreenSync.Shared.Enabled) { ScreenSync.Shared.Stop(); Thread.Sleep(300); }
         if (tray != null) { tray.Visible = false; tray.Dispose(); }

@@ -94,45 +94,86 @@ public abstract class DesktopWidget : Window
     /// Цвет акцента: выбранный или из обоев
     protected Color Accent => Config.Accent >= 0 ? Palette.FromRgb(Config.Accent) : Wallpaper.Accent;
     protected bool Light => Config.Theme == "light";
+    /// Шрифт виджета: тонкий, обычный, жирный, моноширинный
+    protected FontFamily WFont => Config.Font switch
+    {
+        "light" => new FontFamily("Segoe UI Variable Display Light, Segoe UI Light, Segoe UI"),
+        "bold" => new FontFamily("Segoe UI Variable Display Semibold, Segoe UI Semibold, Segoe UI"),
+        "mono" => new FontFamily("Cascadia Mono, Consolas, Courier New"),
+        _ => Ui.Font,
+    };
+    double Radius => Config.Corners switch { "soft" => 14, "square" => 4, _ => 24 };
     protected Brush Fore => Light ? new SolidColorBrush(Color.FromRgb(0x1C, 0x1C, 0x1E)) : Brushes.White;
     protected Brush Dim => Light ? new SolidColorBrush(Color.FromArgb(0x99, 0x1C, 0x1C, 0x1E)) : new SolidColorBrush(Color.FromArgb(0xA6, 0xFF, 0xFF, 0xFF));
     protected Brush Track => Light ? new SolidColorBrush(Color.FromArgb(0x1A, 0, 0, 0)) : new SolidColorBrush(Color.FromArgb(0x24, 0xFF, 0xFF, 0xFF));
 
     protected TextBlock Text(string s, double size, FontWeight? w = null, Brush? color = null) => new()
     {
-        Text = s, FontSize = size, FontWeight = w ?? FontWeights.Normal, Foreground = color ?? Fore, FontFamily = Ui.Font,
+        Text = s, FontSize = size, FontWeight = Config.Font == "bold" && (w ?? FontWeights.Normal).ToOpenTypeWeight() < 600 ? FontWeights.SemiBold : w ?? FontWeights.Normal,
+        Foreground = color ?? Fore, FontFamily = WFont,
         TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center,
     };
 
     protected abstract UIElement Build();
+
+    Border? frameCache;
+    string? lookKey;
 
     public void Render()
     {
         UIElement content;
         try { content = Build(); }
         catch (Exception e) { App.Trace($"виджет {Config.Kind}: {e.Message}"); content = Text("Не получилось показать", 12, null, Dim); }
+        var ac = Accent;
+        // оформление не менялось — меняем только содержимое, свечение и фон не пересоздаём
+        var key = $"{Config.Theme}|{Config.Opacity}|{Config.Glow}|{Config.Corners}|{Config.Scale}|{ac}";
+        if (key == lookKey && frameCache != null)
+        {
+            if (Config.Theme == "clear")
+                content.Effect = new System.Windows.Media.Effects.DropShadowEffect { Color = Colors.Black, BlurRadius = 10, ShadowDepth = 1, Opacity = 0.7 };
+            frameCache.Child = content;
+            return;
+        }
+        lookKey = key;
         var a = Config.Opacity;
         Brush bg = Config.Theme switch
         {
             "light" => new SolidColorBrush(Color.FromArgb((byte)(a * 255), 0xF5, 0xF5, 0xF7)),
             // почти прозрачный, но не нулевой — иначе мышь «проваливается» сквозь виджет
             "clear" => new SolidColorBrush(Color.FromArgb(1, 0, 0, 0)),
+            // стекло: светлый блик сверху, темнее книзу — как матовое стекло на обоях
+            "glass" => new LinearGradientBrush(
+                Color.FromArgb((byte)(a * 110), 0xFF, 0xFF, 0xFF), Color.FromArgb((byte)(a * 70), 0x20, 0x20, 0x28), 90),
+            // в тон акцента: тёмная версия цвета обоев
+            "tint" => new SolidColorBrush(Color.FromArgb((byte)(a * 255), (byte)(ac.R * 0.28), (byte)(ac.G * 0.28), (byte)(ac.B * 0.28))),
+            // неон: почти чёрный, яркая рамка и сильное свечение
+            "neon" => new SolidColorBrush(Color.FromArgb((byte)(a * 255), 0x07, 0x07, 0x0A)),
             _ => new SolidColorBrush(Color.FromArgb((byte)(a * 255), 0x12, 0x12, 0x14)),
         };
         // свечение — отдельным слоем под содержимым: изменения внутри (часы, диаграмма) не пересчитывают размытие
-        var glow = new Border { CornerRadius = new CornerRadius(24), Background = bg, IsHitTestVisible = false };
-        if (Config.Glow && Config.Theme != "clear")
-            glow.Effect = new System.Windows.Media.Effects.DropShadowEffect { Color = Accent, BlurRadius = 30, ShadowDepth = 0, Opacity = 0.55, RenderingBias = System.Windows.Media.Effects.RenderingBias.Performance };
+        var neon = Config.Theme == "neon";
+        var glow = new Border { CornerRadius = new CornerRadius(Radius), Background = bg, IsHitTestVisible = false };
+        if ((Config.Glow || neon) && Config.Theme != "clear")
+            glow.Effect = new System.Windows.Media.Effects.DropShadowEffect
+            {
+                Color = ac, BlurRadius = neon ? 42 : 30, ShadowDepth = 0, Opacity = neon ? 0.9 : 0.55, RenderingBias = System.Windows.Media.Effects.RenderingBias.Performance,
+            };
+        Brush border = Config.Theme switch
+        {
+            "clear" => Brushes.Transparent,
+            "neon" => new SolidColorBrush(ac),
+            "glass" => new SolidColorBrush(Color.FromArgb(0x55, 0xFF, 0xFF, 0xFF)),
+            _ => new SolidColorBrush(Config.Glow ? Color.FromArgb(0x66, ac.R, ac.G, ac.B) : Color.FromArgb(0x22, 0xFF, 0xFF, 0xFF)),
+        };
         var frame = new Border
         {
-            Child = content, CornerRadius = new CornerRadius(24), Padding = new Thickness(18), Background = Config.Theme == "clear" ? bg : Brushes.Transparent,
-            BorderBrush = Config.Theme == "clear" ? Brushes.Transparent
-                : new SolidColorBrush(Config.Glow ? Color.FromArgb(0x66, Accent.R, Accent.G, Accent.B) : Color.FromArgb(0x22, 0xFF, 0xFF, 0xFF)),
-            BorderThickness = new Thickness(1),
+            Child = content, CornerRadius = new CornerRadius(Radius), Padding = new Thickness(18), Background = Config.Theme == "clear" ? bg : Brushes.Transparent,
+            BorderBrush = border, BorderThickness = new Thickness(neon ? 2 : 1),
         };
         // у «прозрачного» — мягкая тень у текста, чтобы он читался на обоях
         if (Config.Theme == "clear")
             content.Effect = new System.Windows.Media.Effects.DropShadowEffect { Color = Colors.Black, BlurRadius = 10, ShadowDepth = 1, Opacity = 0.7 };
+        frameCache = frame;
         var layers = new Grid { LayoutTransform = new ScaleTransform(Config.Scale, Config.Scale) };
         layers.Children.Add(glow); layers.Children.Add(frame);
         Content = new Border { Child = layers, Padding = new Thickness(26), Background = Brushes.Transparent };
@@ -176,11 +217,12 @@ public static class WidgetManager
     static readonly Dictionary<string, DesktopWidget> open = new();
     static Settings S => Home.Shared.Settings;
 
-    public static readonly string[] Kinds = { "home", "clock", "music", "battery", "rgb" };
+    public static readonly string[] Kinds = { "home", "clock", "music", "system", "fans", "battery", "rgb" };
 
     public static string Title(string kind) => kind switch
     {
-        "home" => "Умный дом", "clock" => "Часы", "music" => "Сейчас играет", "battery" => "Заряд устройств", "rgb" => "Подсветка ПК", _ => kind,
+        "home" => "Умный дом", "clock" => "Часы", "music" => "Сейчас играет", "battery" => "Заряд устройств", "rgb" => "Подсветка ПК",
+        "system" => "Компьютер", "fans" => "Вентиляторы", _ => kind,
     };
 
     public static string Describe(string kind) => kind switch
@@ -190,18 +232,24 @@ public static class WidgetManager
         "music" => "Что играет сейчас (любой плеер), обложка, кнопки и живая диаграмма звука.",
         "battery" => "Сколько заряда осталось у беспроводных наушников, мыши, клавиатуры, геймпада.",
         "rgb" => "Подсветка вентиляторов и комплектующих через OpenRGB: цвет, как лампа, цвета экрана.",
+        "system" => "Нагрузка процессора, видеокарты и памяти, температуры и сеть: кольца, полоски, график или строка.",
+        "fans" => "Обороты вентиляторов и управление скоростью: тихо, баланс, максимум или авто.",
         _ => "",
     };
 
     public static string Glyph(string kind) => kind switch
     {
-        "home" => "\uE80F", "clock" => "\uE823", "music" => "\uE8D6", "battery" => "\uE83F", "rgb" => "\uE790", _ => "\uE74C",
+        "home" => "\uE80F", "clock" => "\uE823", "music" => "\uE8D6", "battery" => "\uE83F", "rgb" => "\uE790",
+        "system" => "\uE9D9", "fans" => "\uE9F3", _ => "\uE74C",
     };
 
     public static List<(int Value, string Title)> Styles(string kind) => kind switch
     {
-        "clock" => new() { (0, "Крупные цифры"), (1, "Строгие"), (2, "Стрелки") },
-        "music" => new() { (0, "Полный"), (1, "Только диаграмма") },
+        "clock" => new() { (0, "Крупные цифры"), (1, "Строгие"), (2, "Стрелки"), (3, "Неон"), (4, "День недели"), (5, "Минимал") },
+        "music" => new() { (0, "Полный"), (1, "Только диаграмма"), (2, "Мини-строка"), (3, "Крупная обложка") },
+        "system" => new() { (0, "Кольца"), (1, "Полоски"), (2, "График"), (3, "Строка") },
+        "fans" => new() { (0, "С режимами"), (1, "Компактный") },
+        "battery" => new() { (0, "Список"), (1, "Кольца") },
         _ => new(),
     };
 
@@ -232,6 +280,8 @@ public static class WidgetManager
                 "music" => new MusicWidget(cfg),
                 "battery" => new BatteryWidget(cfg),
                 "rgb" => new RgbWidget(cfg),
+                "system" => new SystemWidget(cfg),
+                "fans" => new FansWidget(cfg),
                 _ => null,
             };
             if (w == null) continue;
