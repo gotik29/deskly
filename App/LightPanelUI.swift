@@ -203,11 +203,12 @@ struct FavoriteRow: View {
     let current: FavoriteColor?
     let pick: (FavoriteColor) -> Void
     @State private var favs = SharedStore.favoriteColors
+    @State private var editing = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("ЛЮБИМЫЕ").font(HomeStyle.caps(10)).tracking(1.4).foregroundStyle(.secondary)
-            HStack(spacing: 11) {
+            HStack(spacing: 9) {
                 ForEach(favs.indices, id: \.self) { i in
                     let f = favs[i]
                     let usable = !whitesOnly || f.kelvin != nil
@@ -223,6 +224,17 @@ struct FavoriteRow: View {
                         }
                         Button("Вернуть стандартный") { set(i, FavoriteColor.defaults[i]) }
                     }
+                }
+                Button { editing = true } label: {
+                    Image(systemName: "pencil").font(.system(size: 12, weight: .bold)).foregroundStyle(HomeStyle.text)
+                        .frame(width: 30, height: 30)
+                        .background(Circle().fill(HomeStyle.text.opacity(0.07)))
+                        .overlay(Circle().strokeBorder(HomeStyle.border, lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+                .help("Изменить любимые цвета")
+                .popover(isPresented: $editing, arrowEdge: .bottom) {
+                    FavoriteColorsEditor(current: current).frame(width: 330).padding(16)
                 }
             }
         }
@@ -266,29 +278,176 @@ struct AllColorsButton: View {
     }
 }
 
-/// Настройка любимых цветов: шесть кружков с выбором цвета
+/// Редактор любимых цветов: выбрать кружок и задать цвет кодом HEX, числами RGB, из палитры
+/// или белым по температуре. Тот же редактор — в настройках.
 struct FavoriteColorsEditor: View {
+    /// Текущий цвет лампы — можно сохранить его в выбранный кружок
+    var current: FavoriteColor? = nil
     @State private var favs = SharedStore.favoriteColors
+    @State private var slot = 0
+    @State private var hex = ""
+    @State private var r = 255.0
+    @State private var g = 255.0
+    @State private var b = 255.0
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Шесть цветов для быстрого выбора в панели ламп и в «Один цвет». Нажмите кружок, чтобы выбрать цвет; в панели лампы правый клик по кружку сохраняет туда текущий цвет лампы.")
-                .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 14) {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Любимые цвета").font(.system(size: 15, weight: .bold))
+            // кружки: какой меняем
+            HStack(spacing: 10) {
                 ForEach(favs.indices, id: \.self) { i in
-                    ColorPicker("", selection: Binding(get: { favs[i].color }, set: { c in
-                        favs[i] = FavoriteColor.from(c); save()
-                    }), supportsOpacity: false)
-                    .labelsHidden()
-                    .help(favs[i].name)
+                    Button { select(i) } label: {
+                        ColorDot(color: favs[i].color, selected: i == slot, outlined: favs[i].kelvin != nil)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.bottom, 2)
+
+            Picker("", selection: Binding(get: { favs[slot].kelvin == nil ? 0 : 1 }, set: { mode in
+                if mode == 1 { update(.init(kelvin: 4000)) } else { update(.init(rgb: rgbInt)) }
+            })) {
+                Text("Цвет").tag(0)
+                Text("Белый").tag(1)
+            }
+            .pickerStyle(.segmented).labelsHidden()
+
+            if let k = favs[slot].kelvin {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text("Температура").font(.system(size: 12, weight: .medium))
+                        Spacer()
+                        Text("\(k) K").font(HomeStyle.mono(12))
+                    }
+                    Slider(value: Binding(get: { Double(k) }, set: { update(.init(kelvin: Int($0 / 100) * 100)) }),
+                           in: 1700...6500)
+                    Text("Тёплый ← → холодный").font(.system(size: 10)).foregroundStyle(.secondary)
+                }
+            } else {
+                HStack(spacing: 10) {
+                    Text("HEX").font(.system(size: 12, weight: .medium)).frame(width: 34, alignment: .leading)
+                    TextField("#FF6B4A", text: $hex)
+                        .textFieldStyle(.roundedBorder).font(HomeStyle.mono(12))
+                        .onSubmit { applyHex() }
+                        .onChange(of: hex) { _, v in if Self.parseHex(v) != nil { applyHex() } }
+                    ColorPicker("", selection: Binding(get: { favs[slot].color }, set: { c in
+                        let f = FavoriteColor.from(c); update(f); syncFields(f)
+                    }), supportsOpacity: false).labelsHidden()
+                        .help("Выбрать из палитры")
+                }
+                channel("R", $r); channel("G", $g); channel("B", $b)
+            }
+
+            HStack {
+                if let current {
+                    Button("Взять цвет лампы") { update(current); syncFields(current) }.controlSize(.small)
                 }
                 Spacer()
-                Button("Стандартные") { favs = FavoriteColor.defaults; save() }.controlSize(.small)
+                Button("Стандартные") { favs = FavoriteColor.defaults; save(); select(slot) }.controlSize(.small)
             }
         }
-        .padding(11)
+        .onAppear { select(0) }
     }
+
+    private var rgbInt: Int { (Int(r) << 16) | (Int(g) << 8) | Int(b) }
+
+    private func channel(_ name: String, _ value: Binding<Double>) -> some View {
+        HStack(spacing: 10) {
+            Text(name).font(HomeStyle.mono(12)).frame(width: 34, alignment: .leading)
+            Slider(value: value, in: 0...255) { editing in if !editing { commitRGB() } }
+            TextField("", value: value, format: .number.precision(.fractionLength(0)))
+                .textFieldStyle(.roundedBorder).font(HomeStyle.mono(12)).frame(width: 52)
+                .onSubmit { commitRGB() }
+        }
+    }
+
+    private func select(_ i: Int) {
+        slot = i
+        syncFields(favs[i])
+    }
+
+    private func syncFields(_ f: FavoriteColor) {
+        guard let v = f.rgb else { return }
+        r = Double((v >> 16) & 255); g = Double((v >> 8) & 255); b = Double(v & 255)
+        hex = String(format: "#%06X", v)
+    }
+
+    private func commitRGB() {
+        let f = FavoriteColor(rgb: rgbInt)
+        update(f); hex = String(format: "#%06X", rgbInt)
+    }
+
+    private func applyHex() {
+        guard let v = Self.parseHex(hex) else { return }
+        let f = FavoriteColor(rgb: v); update(f)
+        r = Double((v >> 16) & 255); g = Double((v >> 8) & 255); b = Double(v & 255)
+    }
+
+    private func update(_ f: FavoriteColor) {
+        favs[slot] = f
+        save()
+    }
+
     private func save() {
         SharedStore.favoriteColors = favs
         NotificationCenter.default.post(name: .favoritesChanged, object: nil)
+    }
+
+    /// «#FF6B4A», «FF6B4A», «ff6b4a», «#F64» — в число RGB
+    static func parseHex(_ text: String) -> Int? {
+        var t = text.trimmingCharacters(in: .whitespaces).uppercased()
+        if t.hasPrefix("#") { t.removeFirst() }
+        if t.count == 3 { t = t.map { "\($0)\($0)" }.joined() }
+        guard t.count == 6, let v = Int(t, radix: 16) else { return nil }
+        return v
+    }
+}
+
+/// Настройка «Один цвет»: какие лампы и подсветка перекрашиваются одной кнопкой
+struct OneColorSettings: View {
+    @EnvironmentObject private var model: HomeModel
+    @State private var picked = Set(SharedStore.oneColorDeviceIDs)
+    @State private var backlight = SharedStore.oneColorBacklight
+
+    private var lights: [Device] {
+        (model.info?.lights ?? []).filter { $0.colorModel != nil || $0.temperatureRange != nil }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(picked.isEmpty
+                 ? "Сейчас — все лампы. Отметьте нужные, чтобы «Один цвет» красил только их."
+                 : "«Один цвет» красит только отмеченные лампы.")
+                .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .padding(11)
+            ForEach(lights) { d in
+                Divider().padding(.leading, 11)
+                row(d.name, symbol: d.symbol, isOn: Binding(
+                    get: { picked.isEmpty || picked.contains(d.id) },
+                    set: { on in
+                        // первое снятие галочки: «все» превращаются в явный список без этой лампы
+                        if picked.isEmpty { picked = Set(lights.map(\.id)) }
+                        if on { picked.insert(d.id) } else { picked.remove(d.id) }
+                        if picked.count == lights.count { picked = [] }
+                        SharedStore.oneColorDeviceIDs = Array(picked)
+                    }))
+            }
+            if lights.contains(where: \.isMonitorBar) {
+                Divider().padding(.leading, 11)
+                row("Задняя подсветка лампы на мониторе", symbol: "rays", isOn: Binding(
+                    get: { backlight },
+                    set: { backlight = $0; SharedStore.oneColorBacklight = $0 }))
+            }
+        }
+    }
+
+    private func row(_ title: String, symbol: String, isOn: Binding<Bool>) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: symbol).frame(width: 18).foregroundStyle(HomeStyle.coral)
+            Text(title).font(.system(size: 13, weight: .medium)).foregroundStyle(HomeStyle.text).lineLimit(1)
+            Spacer()
+            Toggle("", isOn: isOn).toggleStyle(.switch).tint(HomeStyle.coral).labelsHidden().controlSize(.small)
+        }
+        .padding(.horizontal, 11).frame(height: 42)
     }
 }

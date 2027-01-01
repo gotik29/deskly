@@ -126,7 +126,8 @@ struct ApplyColorToAllIntent: AppIntent {
         SharedStore.pendingColor = fav
         if appAlive { ColorSignal.post(); return .result() }
         // приложение не запущено — красим лампы Яндекса сами
-        let lights = (SharedStore.loadSnapshot()?.lights ?? []).filter { $0.isOn && $0.isOnline && !$0.isMonitorBar }
+        let lights = (SharedStore.loadSnapshot()?.lights ?? [])
+            .filter { $0.isOn && $0.isOnline && !$0.isMonitorBar && SharedStore.inOneColor($0.id) }
         var commands: [(deviceID: String, actions: [YandexAPI.Action])] = []
         for d in lights {
             if let k = fav.kelvin, let r = d.temperatureRange { commands.append((d.id, [.temperature(min(max(k, r.lowerBound), r.upperBound))])) }
@@ -170,7 +171,7 @@ struct RoomQuery: EntityQuery {
 
     func suggestedEntities() async throws -> [RoomEntity] {
         let info = await SharedStore.fetch(maxAge: 300).info
-        return (info?.rooms ?? []).map { RoomEntity(id: $0.id, name: $0.name) }
+        return (info?.orderedRooms ?? []).map { RoomEntity(id: $0.id, name: $0.name) }
     }
 }
 

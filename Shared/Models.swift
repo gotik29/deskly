@@ -401,9 +401,27 @@ extension UserInfo {
     }
 
     /// Комнаты в порядке Яндекса + «Без комнаты» для устройств без комнаты
+    /// Комнаты в постоянном порядке. Яндекс отдаёт их каждый раз по-разному, и комнаты прыгали.
+    /// Порядок запоминается один раз (сначала комнаты с бо́льшим числом устройств), новые — в конец.
+    var orderedRooms: [Room] {
+        var order = SharedStore.roomOrder
+        let known = Set(order)
+        let fresh = rooms.filter { !known.contains($0.id) }
+            .sorted { a, b in
+                let ca = devices.filter { $0.room == a.id }.count, cb = devices.filter { $0.room == b.id }.count
+                return ca != cb ? ca > cb : a.name < b.name
+            }
+        if !fresh.isEmpty {
+            order += fresh.map(\.id)
+            SharedStore.roomOrder = order
+        }
+        let pos = Dictionary(order.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
+        return rooms.sorted { (pos[$0.id] ?? .max) < (pos[$1.id] ?? .max) }
+    }
+
     func devicesByRoom(_ filter: (Device) -> Bool) -> [(title: String, devices: [Device])] {
         var result: [(String, [Device])] = []
-        for room in rooms {
+        for room in orderedRooms {
             let ds = SharedStore.sorted(devices.filter { $0.room == room.id && filter($0) })
             if !ds.isEmpty { result.append((room.name, ds)) }
         }

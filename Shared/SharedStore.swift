@@ -54,6 +54,28 @@ enum SharedStore {
         set { defaults.set(try? JSONEncoder().encode(newValue), forKey: "favoriteColors") }
     }
 
+    /// Постоянный порядок комнат (id)
+    static var roomOrder: [String] {
+        get { defaults.stringArray(forKey: "roomOrder") ?? [] }
+        set { defaults.set(newValue, forKey: "roomOrder") }
+    }
+
+    /// Какие лампы красит «Один цвет» (пусто — все лампы)
+    static var oneColorDeviceIDs: [String] {
+        get { defaults.stringArray(forKey: "oneColorDeviceIDs") ?? [] }
+        set { defaults.set(newValue, forKey: "oneColorDeviceIDs") }
+    }
+    /// Красит ли «Один цвет» заднюю подсветку лампы на мониторе
+    static var oneColorBacklight: Bool {
+        get { defaults.object(forKey: "oneColorBacklight") as? Bool ?? true }
+        set { defaults.set(newValue, forKey: "oneColorBacklight") }
+    }
+    /// Входит ли лампа в «Один цвет»
+    static func inOneColor(_ id: String) -> Bool {
+        let ids = oneColorDeviceIDs
+        return ids.isEmpty || ids.contains(id)
+    }
+
     /// Цвет, который виджет попросил применить ко всему свету
     static var pendingColor: FavoriteColor? {
         get { defaults.data(forKey: "pendingColor").flatMap { try? JSONDecoder().decode(FavoriteColor.self, from: $0) } }

@@ -131,10 +131,13 @@ final class HomeModel: ObservableObject {
 
     /// Один цвет для всего включённого света (и задней подсветки лампы на мониторе)
     func applyToAll(_ fav: FavoriteColor) {
-        for d in info?.lights ?? [] where d.isOn && d.isOnline && !d.isMonitorBar { apply(fav, to: d) }
+        // только отмеченные в настройках («Один цвет»); ничего не отмечено — все лампы
+        for d in info?.lights ?? [] where d.isOn && d.isOnline && !d.isMonitorBar && SharedStore.inOneColor(d.id) { apply(fav, to: d) }
         let lamp = Yeelight.shared
-        if lamp.reachable == true, lamp.bgOn { lamp.apply(fav) }
-        if let bar = info?.lights.first(where: \.isMonitorBar), bar.isOn, fav.kelvin != nil { apply(fav, to: bar) }
+        if SharedStore.oneColorBacklight, lamp.reachable == true, lamp.bgOn { lamp.apply(fav) }
+        if let bar = info?.lights.first(where: \.isMonitorBar), bar.isOn, fav.kelvin != nil, SharedStore.inOneColor(bar.id) {
+            apply(fav, to: bar)
+        }
     }
 
     /// Включить/выключить сразу несколько устройств (группа «Вместе с ПК»)

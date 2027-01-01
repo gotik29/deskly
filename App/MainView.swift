@@ -57,7 +57,7 @@ struct MainView: View {
                     }
 
                     caption("КОМНАТЫ")
-                    ForEach(model.info?.rooms ?? []) { room in
+                    ForEach(model.info?.orderedRooms ?? []) { room in
                         let devices = (model.info?.devices ?? []).filter { $0.room == room.id && $0.canToggle }
                         if !devices.isEmpty {
                             item(.room(room.id), room.name, RoomHeader.symbol(for: room.name),

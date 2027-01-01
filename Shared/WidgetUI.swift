@@ -108,7 +108,7 @@ struct HomeEntry: TimelineEntry {
                 devices = devices.filter { $0.room == roomID }
                 title = roomName ?? title
             } else {
-                let order = Dictionary(uniqueKeysWithValues: info.rooms.enumerated().map { ($1.id, $0) })
+                let order = Dictionary(uniqueKeysWithValues: info.orderedRooms.enumerated().map { ($1.id, $0) })
                 devices.sort { (order[$0.room ?? ""] ?? .max) < (order[$1.room ?? ""] ?? .max) }
             }
             // избранные — первыми

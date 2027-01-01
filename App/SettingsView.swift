@@ -112,7 +112,11 @@ struct SettingsView: View {
                     }
 
                     section("Любимые цвета", "paintpalette.fill") {
-                        FavoriteColorsEditor()
+                        FavoriteColorsEditor().padding(14)
+                    }
+
+                    section("Один цвет", "paintpalette") {
+                        OneColorSettings()
                     }
 
                     section("Синхронизация", "arrow.left.arrow.right") {
