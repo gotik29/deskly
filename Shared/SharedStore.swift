@@ -384,9 +384,9 @@ struct FavoriteColor: Codable, Hashable {
     var kelvin: Int?
     var rgb: Int?
 
+    /// Стандартный набор: фиолетовый, синий, коралловый, розовый
     static let defaults: [FavoriteColor] = [
-        .init(kelvin: 2700), .init(kelvin: 4500), .init(kelvin: 6500),
-        .init(rgb: 0xFF6B4A), .init(rgb: 0x8B5CF6), .init(rgb: 0x2F7BFF),
+        .init(rgb: 0x8B5CF6), .init(rgb: 0x2F7BFF), .init(rgb: 0xFF6B4A), .init(rgb: 0xFF4FA3),
     ]
 
     var color: Color {
