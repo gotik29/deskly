@@ -47,10 +47,17 @@ xcodebuild -project Deskly.xcodeproj -scheme Deskly -configuration Release \
 APP="build.noindex/Build/Products/Release/$PRODUCT"
 DEST="$HOME/Applications/$PRODUCT"
 mkdir -p "$HOME/Applications"
+LSREG=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
 pkill -x "$EXE" 2>/dev/null || true
+pkill -f "$DEST/Contents/PlugIns/" 2>/dev/null || true
+# снимаем старую регистрацию: иначе система путает версии и перестаёт перерисовывать виджет
+# («Bundle version did not match; LaunchServices DB may need to be rebuilt»)
+pluginkit -r "$DEST/Contents/PlugIns/"*.appex 2>/dev/null || true
+[[ -d "$DEST" ]] && "$LSREG" -u "$DEST" 2>/dev/null || true
 rm -rf "$DEST"
 ditto "$APP" "$DEST"
-/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f -R "$DEST" || true
+"$LSREG" -u "$PWD/$APP" 2>/dev/null || true
+"$LSREG" -f -R -trusted "$DEST" || true
 pluginkit -a "$DEST/Contents/PlugIns/"*.appex 2>/dev/null || true
 
 # приложение запоминает, где лежит его код — для кнопки «Обновить»
