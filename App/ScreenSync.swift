@@ -1,0 +1,173 @@
+import AppKit
+import CoreMedia
+import Network
+import ScreenCaptureKit
+import SwiftUI
+
+/// Задняя подсветка лампы на мониторе повторяет цвета экрана (как «эмбилайт»).
+///
+/// Экран снимаем через ScreenCaptureKit в крошечном размере (48×27, 12 кадров в секунду) — это почти
+/// не нагружает Mac. Средний цвет считаем с упором на яркие и насыщенные пиксели, сглаживаем.
+/// Режима «музыки» (set_music) у Light Bar Pro нет, а лимит — 60 команд на одно соединение
+/// («client quota exceeded»). Проверено: новое соединение получает новые 60. Поэтому цвета шлём
+/// по отдельному «быстрому» соединению и переоткрываем его каждые 55 команд — до 8 обновлений
+/// в секунду. Яркость всегда 100 %: иначе на стене подсветку не видно.
+/// Эффекты (bg_start_cf) не используем — они отключают пульт.
+@MainActor
+final class ScreenSync: NSObject, ObservableObject {
+    static let shared = ScreenSync()
+
+    @Published private(set) var enabled = false
+    @Published private(set) var problem: String?
+
+    private var stream: SCStream?
+    private let output = FrameOutput()
+    private var saved: (on: Bool, rgb: Int, bright: Int, colorMode: Bool, ct: Int)?
+
+    // сглаженный цвет 0…1 и яркость 1…100
+    private var r = 0.0, g = 0.0, b = 0.0, lum = 0.5
+    private var sentRGB = -1
+    private var lastColor = Date.distantPast
+    private var fast: NWConnection?
+    private var fastSent = 0
+
+    func toggle() { enabled ? stop() : start() }
+
+    func start() {
+        guard !enabled else { return }
+        problem = nil
+        Task {
+            do {
+                try await startCapture()
+                let lamp = Yeelight.shared
+                saved = (lamp.bgOn, lamp.bgRGB, lamp.bgBright, lamp.bgColorMode, lamp.bgCT)
+                if !lamp.bgOn { lamp.setPower(true) }
+                sentRGB = -1
+                enabled = true
+                fastSend("bg_set_bright", [100, "smooth", 300])
+            } catch let e as SCStreamError where e.code == .userDeclined {
+                fail("Разрешите \(SharedStore.appTitle) запись экрана: Системные настройки → Конфиденциальность → Запись экрана")
+            } catch {
+                fail("Не получилось начать: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    func stop() {
+        guard enabled else { return }
+        enabled = false
+        Task { try? await stream?.stopCapture() }
+        stream = nil
+        fast?.cancel(); fast = nil
+        // возвращаем подсветку, какой она была до включения
+        if let s = saved {
+            Yeelight.shared.applyBack(on: s.on, bright: s.bright,
+                                      rgb: s.colorMode ? s.rgb : nil, kelvin: s.colorMode ? nil : s.ct)
+        }
+        saved = nil
+    }
+
+    private func fail(_ message: String) {
+        problem = message
+        enabled = false
+        Task { try? await stream?.stopCapture() }
+        stream = nil
+    }
+
+    // MARK: экран
+
+    private func startCapture() async throws {
+        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        // лампа стоит на внешнем мониторе — берём его, если он есть
+        guard let display = content.displays.first(where: { CGDisplayIsBuiltin($0.displayID) == 0 }) ?? content.displays.first
+        else { throw CocoaError(.featureUnsupported) }
+        let filter = SCContentFilter(display: display, excludingWindows: [])
+        let cfg = SCStreamConfiguration()
+        cfg.width = 48
+        cfg.height = 27
+        cfg.minimumFrameInterval = CMTime(value: 1, timescale: 12)
+        cfg.pixelFormat = kCVPixelFormatType_32BGRA
+        cfg.showsCursor = false
+        cfg.queueDepth = 3
+        output.onFrame = { [weak self] rgb in
+            Task { @MainActor in self?.frame(rgb) }
+        }
+        let s = SCStream(filter: filter, configuration: cfg, delegate: nil)
+        try s.addStreamOutput(output, type: .screen, sampleHandlerQueue: output.queue)
+        try await s.startCapture()
+        stream = s
+    }
+
+    private func frame(_ c: (r: Double, g: Double, b: Double, lum: Double)) {
+        guard enabled else { return }
+        // сглаживание: цвет меняется плавно, но успевает за сменой сцены
+        let k = 0.45
+        r += (c.r - r) * k; g += (c.g - g) * k; b += (c.b - b) * k
+        lum += (c.lum - lum) * k
+        // цвет — на полную насыщенность по самому яркому каналу, яркость отдельно
+        let mx = max(r, g, b, 0.001)
+        let rgb = (Int(r / mx * 255) << 16) | (Int(g / mx * 255) << 8) | Int(b / mx * 255)
+        let now = Date()
+        // до 8 раз в секунду, только если цвет заметно изменился
+        if colorDistance(rgb, sentRGB) > 12, now.timeIntervalSince(lastColor) >= 0.125 {
+            fastSend("bg_set_rgb", [max(1, rgb), "smooth", 150])
+            sentRGB = rgb; lastColor = now
+        }
+    }
+
+    /// Команда по «быстрому» соединению; каждые 55 — новое соединение (лимит лампы — 60 на соединение)
+    private func fastSend(_ method: String, _ params: [Any]) {
+        guard let host = YeelightLAN.host else { return }
+        if fast == nil || fastSent >= 55 || fast?.state == .cancelled || { if case .failed = fast?.state { return true }; return false }() {
+            fast?.cancel()
+            let c = NWConnection(host: NWEndpoint.Host(host), port: 55443, using: .tcp)
+            // ответы лампы не нужны — просто читаем и выбрасываем, чтобы не копились
+            func drain() { c.receive(minimumIncompleteLength: 1, maximumLength: 65536) { _, _, done, err in if !done && err == nil { drain() } } }
+            c.start(queue: .main)
+            drain()
+            fast = c
+            fastSent = 0
+        }
+        let msg: [String: Any] = ["id": 1, "method": method, "params": params]
+        guard var data = try? JSONSerialization.data(withJSONObject: msg) else { return }
+        data.append(contentsOf: Array("\r\n".utf8))
+        fast?.send(content: data, completion: .contentProcessed { _ in })
+        fastSent += 1
+    }
+
+    private func colorDistance(_ a: Int, _ b: Int) -> Int {
+        guard b >= 0 else { return .max }
+        return abs((a >> 16 & 255) - (b >> 16 & 255)) + abs((a >> 8 & 255) - (b >> 8 & 255)) + abs((a & 255) - (b & 255))
+    }
+
+}
+
+/// Кадры экрана → средний цвет. Работает на своей очереди, не на главной.
+private final class FrameOutput: NSObject, SCStreamOutput, @unchecked Sendable {
+    let queue = DispatchQueue(label: "screen-sync")
+    var onFrame: (((r: Double, g: Double, b: Double, lum: Double)) -> Void)?
+
+    func stream(_ stream: SCStream, didOutputSampleBuffer sb: CMSampleBuffer, of type: SCStreamOutputType) {
+        guard type == .screen, let px = sb.imageBuffer else { return }
+        CVPixelBufferLockBaseAddress(px, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(px, .readOnly) }
+        guard let base = CVPixelBufferGetBaseAddress(px) else { return }
+        let w = CVPixelBufferGetWidth(px), h = CVPixelBufferGetHeight(px), row = CVPixelBufferGetBytesPerRow(px)
+        let p = base.assumingMemoryBound(to: UInt8.self)
+        var sr = 0.0, sg = 0.0, sb2 = 0.0, sw = 0.0, sl = 0.0
+        for y in 0..<h {
+            for x in 0..<w {
+                let o = y * row + x * 4
+                let b = Double(p[o]) / 255, g = Double(p[o + 1]) / 255, r = Double(p[o + 2]) / 255
+                let mx = max(r, g, b), mn = min(r, g, b)
+                sl += 0.2126 * r + 0.7152 * g + 0.0722 * b
+                // яркие и насыщенные пиксели важнее серых и тёмных — иначе всё сливается в бежевый
+                let weight = 0.05 + (mx - mn) * mx * 4
+                sr += r * weight; sg += g * weight; sb2 += b * weight; sw += weight
+            }
+        }
+        let n = Double(w * h)
+        guard sw > 0, n > 0 else { return }
+        onFrame?((sr / sw, sg / sw, sb2 / sw, sl / n))
+    }
+}

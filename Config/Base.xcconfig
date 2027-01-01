@@ -1,0 +1,12 @@
+// Общие настройки сборки LightHub. Свои значения не пишите сюда —
+// scripts/build.sh сам создаст Signing.xcconfig с вашей командой разработчика.
+
+APP_BUNDLE_NAME = lighthub
+APP_PRODUCT_NAME = LightHub
+APP_EXECUTABLE = LightHub
+WIDGET_EXECUTABLE = LightHubWidget
+BUNDLE_PREFIX = com.example
+
+#include? "../Signing.xcconfig"
+// Личные дополнения автора (в репозиторий не входят)
+#include? "../Personal/Personal.xcconfig"

@@ -1,0 +1,363 @@
+import SwiftUI
+
+// MARK: - Настройки: всё в одном месте
+
+struct SettingsView: View {
+    @EnvironmentObject private var model: HomeModel
+    @ObservedObject private var lamp = Yeelight.shared
+    @ObservedObject private var sync = LampSync.shared
+    @ObservedObject private var screen = ScreenSync.shared
+    @ObservedObject private var updater = Updater.shared
+    @State private var confirmUpdate = false
+    let openToken: () -> Void
+    let openWidget: () -> Void
+    let openPCGroup: () -> Void
+    let done: () -> Void
+
+    @State private var aliases = SharedStore.aliases
+    @State private var syncLamp = SharedStore.syncLampID
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Настройки").font(.system(size: 30, weight: .heavy, design: .rounded)).foregroundStyle(HomeStyle.text)
+                Spacer()
+                DoneButton(action: done)
+            }
+            .padding([.horizontal, .top], 20).padding(.bottom, 12)
+            scroller {
+                VStack(alignment: .leading, spacing: 20) {
+                    section("Обновления", "arrow.down.circle.fill") {
+                        row("Версия", value: updater.available ? "\(updater.current) → \(updater.latest ?? "")" : "\(updater.current) · последняя")
+                        divider
+                        if updater.available {
+                            if let notes = updater.notes, !notes.isEmpty {
+                                Text(notes).font(.system(size: 11)).foregroundStyle(.secondary)
+                                    .lineLimit(6).fixedSize(horizontal: false, vertical: true).padding(11)
+                                divider
+                            }
+                            button(updater.state == .updating ? "Обновляю… приложение перезапустится" : "Обновить до \(updater.latest ?? "")",
+                                   symbol: "arrow.down.circle") { confirmUpdate = true }
+                                .disabled(updater.state == .updating)
+                        } else {
+                            button(updater.state == .checking ? "Проверяю…" : "Проверить обновления", symbol: "arrow.clockwise") {
+                                Task { await updater.check() }
+                            }
+                        }
+                        if case .failed(let msg) = updater.state {
+                            divider
+                            Text(msg).font(.system(size: 11)).foregroundStyle(.orange).padding(11)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .alert("Обновить LightHub до \(updater.latest ?? "")?", isPresented: $confirmUpdate) {
+                        Button("Обновить") { updater.update() }
+                        Button("Отмена", role: .cancel) {}
+                    } message: {
+                        Text("Приложение скачает новый код с GitHub, соберётся заново (пара минут) и перезапустится.")
+                    }
+
+                    section("Яндекс", "person.crop.circle.fill") {
+                        row("Умный дом", value: model.info.map { "\($0.devices.count) устройств" } ?? "—")
+                        divider
+                        button("Сменить ключ Яндекса", symbol: "key.fill", action: openToken)
+                        divider
+                        button("Открыть Умный дом в браузере", symbol: "safari") {
+                            NSWorkspace.shared.open(URL(string: "https://yandex.ru/iot")!)
+                        }
+                    }
+
+                    section("Виджет", "square.grid.2x2.fill") {
+                        button("Устройства в виджете", symbol: "checklist", action: openWidget)
+                        divider
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Короткие имена").font(.system(size: 13, weight: .medium)).foregroundStyle(HomeStyle.text)
+                            Text("Длинные названия в виджете обрезаются — задайте короткое. Пусто — как в Яндексе.")
+                                .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                            ForEach(model.info?.controllable ?? []) { d in
+                                HStack {
+                                    Text(d.name).font(.system(size: 12)).foregroundStyle(HomeStyle.text.opacity(0.8))
+                                        .frame(width: 150, alignment: .leading).lineLimit(1)
+                                    TextField(d.name, text: Binding(
+                                        get: { aliases[d.id] ?? "" },
+                                        set: { aliases[d.id] = $0; SharedStore.aliases = aliases }))
+                                        .textFieldStyle(.roundedBorder).controlSize(.small)
+                                }
+                            }
+                        }
+                        .padding(11)
+                    }
+
+                    section("Лампа Yeelight по сети", "lightbulb.led.fill") {
+                        row("Состояние", value: {
+                            switch lamp.reachable {
+                            case true: return "На связи · \(YeelightLAN.host ?? "")"
+                            case false: return "Не найдена"
+                            default: return "Ищу…"
+                            }
+                        }())
+                        divider
+                        button("Найти лампу заново", symbol: "arrow.triangle.2.circlepath") {
+                            YeelightLAN.host = nil
+                            lamp.reconnect()
+                        }
+                        divider
+                        Text("Нужно, чтобы в приложении Yeelight у лампы было включено «Управление по локальной сети» (LAN Control). Тогда работают задняя подсветка, цвета экрана и мгновенные обновления.")
+                            .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                            .padding(11)
+                    }
+
+                    section("Синхронизация", "arrow.left.arrow.right") {
+                        toggleRow("Задняя подсветка как лампа", isOn: $sync.enabled)
+                        divider
+                        HStack {
+                            Text("Лампа").font(.system(size: 13, weight: .medium)).foregroundStyle(HomeStyle.text)
+                            Spacer()
+                            Picker("", selection: $syncLamp) {
+                                ForEach(syncCandidates) { d in Text(d.name).tag(d.id) }
+                            }
+                            .labelsHidden().frame(width: 200)
+                            .onChange(of: syncLamp) { _, v in SharedStore.syncLampID = v; sync.restart() }
+                        }
+                        .padding(.horizontal, 11).frame(height: 46)
+                        divider
+                        toggleRow("Цвета экрана сзади", isOn: Binding(get: { screen.enabled },
+                                                                       set: { $0 ? screen.start() : screen.stop() }))
+                    }
+
+                    section("Компьютер", "desktopcomputer") {
+                        PCSettings(openPCGroup: openPCGroup)
+                    }
+
+                    Button("Выйти из \(SharedStore.appTitle)") { NSApp.terminate(nil) }
+                        .buttonStyle(.plain).font(.system(size: 13, weight: .medium)).foregroundStyle(.red)
+                        .frame(maxWidth: .infinity)
+                }
+                .padding([.horizontal, .bottom], 20)
+            }
+        }
+    }
+
+    /// Превью не умеет рисовать ScrollView — там без прокрутки
+    @ViewBuilder private func scroller<C: View>(@ViewBuilder _ c: () -> C) -> some View {
+        if widgetPreviewRender { c() } else { ScrollView { c() } }
+    }
+
+    private var syncCandidates: [Device] {
+        (model.info?.lights ?? []).filter { !$0.isMonitorBar && ($0.colorModel != nil || $0.temperatureRange != nil) }
+    }
+
+    // MARK: строительные блоки
+
+    private var divider: some View { Divider().padding(.leading, 11) }
+
+    private func section<C: View>(_ title: String, _ symbol: String, @ViewBuilder _ content: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label(title.uppercased(), systemImage: symbol).font(HomeStyle.caps(11)).tracking(1.4)
+                .foregroundStyle(HomeStyle.text.opacity(0.6))
+            VStack(alignment: .leading, spacing: 0) { content() }
+                .background(TileBackground(isOn: false, radius: 14))
+        }
+    }
+
+    private func row(_ title: String, value: String) -> some View {
+        HStack {
+            Text(title).font(.system(size: 13, weight: .medium)).foregroundStyle(HomeStyle.text)
+            Spacer()
+            Text(value).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
+        }
+        .padding(.horizontal, 11).frame(height: 44)
+    }
+
+    private func toggleRow(_ title: String, isOn: Binding<Bool>) -> some View {
+        HStack {
+            Text(title).font(.system(size: 13, weight: .medium)).foregroundStyle(HomeStyle.text)
+            Spacer()
+            Toggle("", isOn: isOn).toggleStyle(.switch).labelsHidden().controlSize(.small)
+        }
+        .padding(.horizontal, 11).frame(height: 44)
+    }
+
+    private func button(_ title: String, symbol: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack {
+                Image(systemName: symbol).frame(width: 18).foregroundStyle(HomeStyle.coral)
+                Text(title).font(.system(size: 13, weight: .medium)).foregroundStyle(HomeStyle.text)
+                Spacer()
+                Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(.tertiary)
+            }
+            .padding(.horizontal, 11).frame(height: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+struct DoneButton: View {
+    let action: () -> Void
+    var body: some View {
+        Button("Готово", action: action)
+            .buttonStyle(.plain)
+            .font(.system(size: 13, weight: .semibold)).foregroundStyle(HomeStyle.inverse)
+            .padding(.horizontal, 14).frame(height: 30)
+            .background(Capsule().fill(HomeStyle.text))
+    }
+}
+
+// MARK: - Подключение к Яндексу: три шага с кнопкой
+
+struct TokenSetupView: View {
+    @EnvironmentObject private var model: HomeModel
+    let done: () -> Void
+    let canCancel: Bool
+    @State private var token = ""
+    @State private var checking = false
+
+    /// Приложение «Мой дом» на oauth.yandex.ru (доступ iot:view и iot:control).
+    /// ID приложения не секрет: по нему Яндекс показывает, кто просит доступ.
+    static let clientID = "e2facc28d9514149a45c020f4022726c"
+    static var authURL: URL {
+        URL(string: "https://oauth.yandex.ru/authorize?response_type=token&client_id=\(clientID)")!
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 12) {
+                Image(systemName: "house.fill").font(.system(size: 26, weight: .semibold)).foregroundStyle(.white)
+                    .frame(width: 52, height: 52)
+                    .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(HomeStyle.accentGradient)).shadow(color: HomeStyle.violet.opacity(0.6), radius: 12)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Подключите Умный дом").font(.system(size: 20, weight: .bold)).foregroundStyle(HomeStyle.text)
+                    Text("Яндекса — займёт минуту").font(.system(size: 13)).foregroundStyle(.secondary)
+                }
+            }
+
+            step(1, "Нажмите кнопку — откроется страница Яндекса. Войдите и разрешите доступ к Умному дому.")
+            Button { NSWorkspace.shared.open(Self.authURL) } label: {
+                Label("Получить ключ на Яндексе", systemImage: "arrow.up.right.square")
+                    .font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
+                    .frame(maxWidth: .infinity).frame(height: 34)
+                    .background(Capsule().fill(HomeStyle.accentGradient)).shadow(color: HomeStyle.coral.opacity(0.5), radius: 10)
+            }
+            .buttonStyle(.plain)
+
+            step(2, "Яндекс покажет ключ (начинается на «y0_»). Скопируйте его.")
+            step(3, "Вставьте сюда и нажмите «Подключить».")
+
+            SecureField("y0_…", text: $token)
+                .textFieldStyle(.roundedBorder)
+                .onSubmit(save)
+            if let error = model.error {
+                Label(error, systemImage: "exclamationmark.triangle.fill").font(.caption).foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            HStack {
+                if canCancel { Button("Отмена", action: done) }
+                Spacer()
+                if checking { ProgressView().controlSize(.small) }
+                Button("Подключить", action: save)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(token.trimmingCharacters(in: .whitespaces).isEmpty || checking)
+            }
+            Text("Ключ хранится только на этом Mac и даёт доступ только к Умному дому. Отозвать его можно на id.yandex.ru → «Устройства и сервисы».")
+                .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(24)
+    }
+
+    private func step(_ n: Int, _ text: String) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Text("\(n)").font(.system(size: 12, weight: .bold)).foregroundStyle(HomeStyle.text)
+                .frame(width: 22, height: 22).background(Circle().fill(HomeStyle.text.opacity(0.18)))
+            Text(text).font(.system(size: 13)).foregroundStyle(HomeStyle.text.opacity(0.9))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func save() {
+        // можно вставить и ключ, и всю ссылку из адресной строки (…#access_token=…&…)
+        var t = token.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let r = t.range(of: "access_token=") {
+            t = String(t[r.upperBound...].prefix { $0 != "&" })
+        }
+        checking = true
+        Task {
+            if await model.saveToken(t) { token = ""; done() }
+            checking = false
+        }
+    }
+}
+
+
+/// Настройки домашнего ПК: включение по сети и удалённый рабочий стол
+struct PCSettings: View {
+    let openPCGroup: () -> Void
+    @State private var cfg = SharedStore.pcConfig
+    @ObservedObject private var pc = PCController.shared
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Включение ПК по сети (Wake-on-LAN) и вход на его рабочий стол. В BIOS и Windows у ПК должно быть разрешено пробуждение по сети.")
+                .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .padding(11)
+            Divider().padding(.leading, 11)
+            field("Название", "Домашний ПК", \.name)
+            field("MAC-адрес", "AA:BB:CC:DD:EE:FF", \.mac)
+            field("IP в домашней сети", "192.168.0.10", \.ip)
+            field("Адрес дома в интернете", "необязательно, DDNS", \.ddnsHost)
+            field("VPN в Tunnelblick", "необязательно", \.vpnName)
+            HStack {
+                Text("Файл рабочего стола").font(.system(size: 13, weight: .medium)).foregroundStyle(HomeStyle.text)
+                Spacer()
+                Text(cfg.rdpFile.isEmpty ? "по IP" : (cfg.rdpFile as NSString).lastPathComponent)
+                    .font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
+                Button("Выбрать…") { pickRDP() }.controlSize(.small)
+                if !cfg.rdpFile.isEmpty { Button("×") { cfg.rdpFile = ""; save() }.controlSize(.small) }
+            }
+            .padding(.horizontal, 11).frame(height: 40)
+            if cfg.isSet {
+                Divider().padding(.leading, 11)
+                HStack {
+                    Text("Сейчас").font(.system(size: 13, weight: .medium)).foregroundStyle(HomeStyle.text)
+                    Spacer()
+                    Text(pc.status.title).font(.system(size: 12)).foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 11).frame(height: 40)
+                Divider().padding(.leading, 11)
+                Button(action: openPCGroup) {
+                    HStack {
+                        Image(systemName: "link").frame(width: 18).foregroundStyle(HomeStyle.accent)
+                        Text("Вместе с ПК").font(.system(size: 13, weight: .medium)).foregroundStyle(HomeStyle.text)
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(.tertiary)
+                    }
+                    .padding(.horizontal, 11).frame(height: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private func field(_ title: String, _ placeholder: String, _ key: WritableKeyPath<PCConfig, String>) -> some View {
+        HStack {
+            Text(title).font(.system(size: 13, weight: .medium)).foregroundStyle(HomeStyle.text)
+                .frame(width: 170, alignment: .leading)
+            TextField(placeholder, text: Binding(get: { cfg[keyPath: key] },
+                                                 set: { cfg[keyPath: key] = $0.trimmingCharacters(in: .whitespaces); save() }))
+                .textFieldStyle(.roundedBorder).controlSize(.small)
+        }
+        .padding(.horizontal, 11).frame(height: 38)
+    }
+
+    private func save() {
+        SharedStore.pcConfig = cfg
+        PCController.shared.refresh()
+    }
+
+    private func pickRDP() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.init(filenameExtension: "rdp") ?? .data]
+        panel.canChooseDirectories = false
+        if panel.runModal() == .OK, let url = panel.url { cfg.rdpFile = url.path; save() }
+    }
+}
