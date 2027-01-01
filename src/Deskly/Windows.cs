@@ -19,11 +19,19 @@ public sealed class WidgetWindow : Window
         ShowInTaskbar = false; ResizeMode = ResizeMode.NoResize; SizeToContent = SizeToContent.WidthAndHeight;
         Topmost = false;
         var s = home.Settings;
-        if (!double.IsNaN(s.WidgetLeft)) { Left = s.WidgetLeft; Top = s.WidgetTop; }
+        // место из настроек — если этот экран ещё подключён
+        var vs = new Rect(SystemParameters.VirtualScreenLeft, SystemParameters.VirtualScreenTop, SystemParameters.VirtualScreenWidth, SystemParameters.VirtualScreenHeight);
+        if (!double.IsNaN(s.WidgetLeft) && vs.Contains(new Point(s.WidgetLeft + 40, s.WidgetTop + 40))) { Left = s.WidgetLeft; Top = s.WidgetTop; }
         else { WindowStartupLocation = WindowStartupLocation.Manual; Left = SystemParameters.WorkArea.Right - 400; Top = 40; }
-        MouseLeftButtonDown += (_, e) => { if (e.OriginalSource is not Button) { try { DragMove(); } catch { } } };
-        LocationChanged += (_, _) => { s.WidgetLeft = Left; s.WidgetTop = Top; s.Save(); };
+        // место сохраняем, когда отпустили, а не на каждый пиксель перетаскивания
+        MouseLeftButtonDown += (_, e) =>
+        {
+            if (e.OriginalSource is Button) return;
+            try { DragMove(); } catch { }
+            if (s.WidgetLeft != Left || s.WidgetTop != Top) { s.WidgetLeft = Left; s.WidgetTop = Top; s.Save(); }
+        };
         home.Changed += QueueRender;
+        Closed += (_, _) => home.Changed -= QueueRender;
         Loaded += (_, _) => SendToBottom();
         Activated += (_, _) => SendToBottom();
         Render();

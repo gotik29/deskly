@@ -53,6 +53,9 @@ public sealed class Updater
             Version? best = null; string? url = null;
             foreach (var r in doc.RootElement.EnumerateArray())
             {
+                // черновики и пробные сборки не предлагаем
+                if (r.TryGetProperty("draft", out var dr) && dr.GetBoolean()) continue;
+                if (r.TryGetProperty("prerelease", out var pr) && pr.GetBoolean()) continue;
                 var tag = r.GetProperty("tag_name").GetString() ?? "";
                 if (!tag.StartsWith("windows-v") || !Version.TryParse(tag[9..], out var v)) continue;
                 var asset = r.GetProperty("assets").EnumerateArray()
@@ -80,21 +83,21 @@ public sealed class Updater
             var dir = Path.Combine(Path.GetTempPath(), "Deskly-update");
             Directory.CreateDirectory(dir);
             var fresh = Path.Combine(dir, "Deskly.exe");
-            await using (var s = await Http.GetStreamAsync(downloadUrl))
-            await using (var f = File.Create(fresh)) await s.CopyToAsync(f);
+            // связь оборвалась посреди загрузки — не ждём вечно
+            using (var limit = new CancellationTokenSource(TimeSpan.FromMinutes(5)))
+            await using (var s = await Http.GetStreamAsync(downloadUrl, limit.Token))
+            await using (var f = File.Create(fresh)) await s.CopyToAsync(f, limit.Token);
             if (new FileInfo(fresh).Length < 1_000_000) throw new IOException("файл скачался не полностью");
 
-            // ждём выхода программы, подменяем файл, запускаем заново
-            var pid = Environment.ProcessId;
-            var script = Path.Combine(dir, "update.cmd");
-            File.WriteAllText(script,
-                "@echo off\r\n" +
-                ":wait\r\n" +
-                $"tasklist /fi \"PID eq {pid}\" | find \"{pid}\" >nul && (timeout /t 1 /nobreak >nul & goto wait)\r\n" +
-                $"move /y \"{fresh}\" \"{exe}\" >nul\r\n" +
-                $"start \"\" \"{exe}\"\r\n" +
-                "del \"%~f0\"\r\n");
-            Process.Start(new ProcessStartInfo("cmd.exe", $"/c \"{script}\"") { CreateNoWindow = true, UseShellExecute = false, WindowStyle = ProcessWindowStyle.Hidden });
+            // работающий exe Windows разрешает переименовать: старый → .old, новый на его место,
+            // запускаем новый и выходим (без cmd-скрипта — он ломался на русских путях).
+            // .old удаляется при следующем запуске.
+            var old = exe + ".old";
+            File.Move(exe, old, true);
+            try { File.Move(fresh, exe, true); }
+            catch { File.Move(old, exe, true); throw; }
+            App.ReleaseSingleInstance();
+            Process.Start(new ProcessStartInfo(exe, "--updated") { UseShellExecute = true });
             App.Current.Quit();
         }
         catch (Exception e) { Set(Status.Failed, "Не получилось обновить: " + e.Message); }

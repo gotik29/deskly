@@ -21,7 +21,14 @@ public sealed class App : Application
     {
         // вторая копия не нужна — первая уже в трее
         single = new Mutex(true, "Deskly.SingleInstance", out var first);
+        if (!first && args.Contains("--updated"))
+        {
+            // после обновления старая копия ещё закрывается — подождём её
+            try { first = single.WaitOne(TimeSpan.FromSeconds(15)); } catch (AbandonedMutexException) { first = true; }
+        }
         if (!first) return;
+        // остаток прошлого обновления
+        try { if (Environment.ProcessPath is { } p && File.Exists(p + ".old")) File.Delete(p + ".old"); } catch { }
         var app = new App { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         app.DispatcherUnhandledException += (_, e) =>
         {
@@ -29,7 +36,13 @@ public sealed class App : Application
             e.Handled = true;
         };
         // ошибки в фоновых задачах и вне потока интерфейса — в журнал, а не молча
-        TaskScheduler.UnobservedTaskException += (_, e) => { Log("фоновая задача: " + e.Exception); e.SetObserved(); };
+        TaskScheduler.UnobservedTaskException += (_, e) =>
+        {
+            e.SetObserved();
+            // обрывы сети (лампа выключена, поиск по подсети) — обычное дело, не засоряем журнал
+            if (e.Exception.InnerExceptions.All(x => x is System.Net.Sockets.SocketException or ObjectDisposedException or OperationCanceledException or IOException)) return;
+            Log("фоновая задача: " + e.Exception);
+        };
         AppDomain.CurrentDomain.UnhandledException += (_, e) => Log("необработанная ошибка: " + e.ExceptionObject);
         app.Startup += (_, _) => app.Begin(args.Contains("--background"));
         app.Run();
@@ -189,8 +202,16 @@ public sealed class App : Application
         }
     }
 
+    public static void ReleaseSingleInstance()
+    {
+        try { single?.ReleaseMutex(); } catch { }
+        single?.Dispose(); single = null;
+    }
+
     public void Quit()
     {
+        // цвета экрана — вернуть подсветку, какой она была до них
+        if (ScreenSync.Shared.Enabled) { ScreenSync.Shared.Stop(); Thread.Sleep(300); }
         if (tray != null) { tray.Visible = false; tray.Dispose(); }
         Shutdown();
     }
@@ -220,7 +241,9 @@ public sealed class App : Application
         {
             var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Deskly");
             Directory.CreateDirectory(dir);
-            File.AppendAllText(Path.Combine(dir, "errors.log"), $"{DateTime.Now:u} {text}\n\n");
+            var f = Path.Combine(dir, "errors.log");
+            if (File.Exists(f) && new FileInfo(f).Length > 1_000_000) File.Move(f, f + ".old", true);
+            File.AppendAllText(f, $"{DateTime.Now:u} {text}\n\n");
         }
         catch { }
     }

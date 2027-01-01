@@ -51,7 +51,8 @@ public sealed class Home
     public async Task Refresh()
     {
         if (Api is not { } api || refreshing) return;
-        refreshing = true; Loading = true; Notify();
+        // «загружаю» показываем, только пока данных нет — иначе лишняя перерисовка каждые 20 с
+        refreshing = true; Loading = true; if (Info == null) Notify();
         try
         {
             Info = await api.UserInfo();

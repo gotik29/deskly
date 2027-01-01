@@ -65,11 +65,16 @@ public sealed class Yeelight
     /// Найти лампу заново (сменился адрес, заменили лампу)
     public void Rediscover(string? manualHost = null)
     {
-        settings.YeelightHost = string.IsNullOrWhiteSpace(manualHost) ? null : manualHost.Trim();
+        var manual = !string.IsNullOrWhiteSpace(manualHost);
+        settings.YeelightHost = manual ? manualHost!.Trim() : null;
+        settings.YeelightManual = manual;
         settings.Save();
         Drop();
+        wake.Cancel();   // прервать паузу или поиск — новый адрес сразу в дело
         if (!started) Start();
     }
+
+    CancellationTokenSource wake = new();
 
     // MARK: соединение
 
@@ -79,6 +84,7 @@ public sealed class Yeelight
         var failures = 0;
         while (!ct.IsCancellationRequested)
         {
+            if (wake.IsCancellationRequested) { wake = new CancellationTokenSource(); delay = 2; failures = 0; }
             var host = settings.YeelightHost;
             if (string.IsNullOrEmpty(host))
             {
@@ -89,20 +95,23 @@ public sealed class Yeelight
                 host ??= await ScanSubnets();
                 App.Trace(host != null ? $"лампа: найдена {host}" : "лампа: не найдена");
                 Searching = false;
+                // пока искали, адрес могли вписать вручную — его не перезаписываем
+                if (wake.IsCancellationRequested) continue;
                 if (host != null) { settings.YeelightHost = host; settings.Save(); }
-                else { Reachable = false; Changed?.Invoke(); await Wait(60, ct); continue; }
+                else { Reachable = false; Changed?.Invoke(); await Wait(60, ct, wake.Token); continue; }
             }
             App.Trace($"лампа: подключаюсь к {host}:55443");
             var ok = await Session(host, ct);
             App.Trace(ok ? "лампа: соединение закрылось" : "лампа: не подключилась");
             if (ok) { delay = 2; failures = 0; }
-            else if (++failures >= 3)
+            else if (++failures >= 3 && !settings.YeelightManual)
             {
-                // три раза подряд не пустила по старому адресу — роутер мог выдать новый
+                // три раза подряд не пустила по найденному адресу — роутер мог выдать новый
+                // (вписанный вручную не стираем: лампа могла просто уснуть вместе с монитором)
                 failures = 0;
                 settings.YeelightHost = null; settings.Save();
             }
-            await Wait(delay, ct);
+            await Wait(delay, ct, wake.Token);
             delay = Math.Min(30, delay * 2);
         }
     }
@@ -110,14 +119,22 @@ public sealed class Yeelight
     static Task Wait(double seconds, CancellationToken ct) =>
         Task.Delay(TimeSpan.FromSeconds(seconds), ct).ContinueWith(_ => { });
 
+    static Task Wait(double seconds, CancellationToken ct, CancellationToken wakeUp)
+    {
+        var both = CancellationTokenSource.CreateLinkedTokenSource(ct, wakeUp);
+        return Task.Delay(TimeSpan.FromSeconds(seconds), both.Token).ContinueWith(_ => both.Dispose());
+    }
+
     /// Одно соединение: читаем, пока не оборвётся. true — соединение было живым.
     async Task<bool> Session(string host, CancellationToken ct)
     {
         var client = new TcpClient { NoDelay = true };
         try
         {
-            var connect = client.ConnectAsync(host, 55443, ct).AsTask();
-            if (await Task.WhenAny(connect, Task.Delay(3000, ct)) != connect || !client.Connected) { App.Trace("лампа: таймаут подключения"); client.Dispose(); return false; }
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            limit.CancelAfter(3000);
+            await client.ConnectAsync(host, 55443, limit.Token);
+            if (!client.Connected) { App.Trace("лампа: таймаут подключения"); client.Dispose(); return false; }
         }
         catch (Exception e) { App.Trace("лампа: ошибка подключения: " + e.Message); client.Dispose(); return false; }
 
@@ -161,6 +178,8 @@ public sealed class Yeelight
     }
 
     void Drop() { try { tcp?.Dispose(); } catch { } }
+    /// Закрыть именно это соединение — старый поток не должен закрыть новое
+    void Drop(TcpClient? client) { if (client != null && tcp == client) { try { client.Dispose(); } catch { } } }
 
     /// Тишина больше 20 с — проверяем, жива ли лампа; не ответила — рвём и подключаемся заново
     async Task Heartbeat(CancellationToken ct)
@@ -171,7 +190,7 @@ public sealed class Yeelight
             if (ct.IsCancellationRequested) return;
             if ((DateTime.Now - lastData).TotalSeconds < 20) continue;
             var r = await Call("get_prop", new object[] { "power" }, 5000);
-            if (r == null && !ct.IsCancellationRequested) { App.Trace("лампа: не ответила на проверку — переподключаюсь"); Drop(); return; }
+            if (r == null && !ct.IsCancellationRequested) { App.Trace("лампа: не ответила на проверку — переподключаюсь"); Drop(tcp); return; }
         }
     }
 
@@ -187,7 +206,7 @@ public sealed class Yeelight
             if (ScreenSyncActive && p.All(kv => kv.Key is "bg_rgb" or "bg_lmode" or "bg_bright" or "bg_hue" or "bg_sat")) return false;
             if (DateTime.Now > ownUntil) External?.Invoke(p);
             // прошивка иногда шлёт bg_power "on", когда заднюю выключили, — переспрашиваем
-            if (p["bg_power"]?.ToString() == "on") _ = RecheckBack();
+            if (p["bg_power"]?.ToString() == "on" && DateTime.Now > ownUntil) _ = RecheckBack();
             Changed?.Invoke();
             return false;
         }
@@ -236,6 +255,7 @@ public sealed class Yeelight
     async Task<JsonNode?> Call(string method, object[] args, int timeout = 3000)
     {
         var s = stream;
+        var owner = tcp;
         if (s == null) return null;
         var id = Interlocked.Increment(ref nextId);
         var tcs = new TaskCompletionSource<JsonNode?>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -246,7 +266,7 @@ public sealed class Yeelight
             await writeLock.WaitAsync();
             try { await s.WriteAsync(bytes); } finally { writeLock.Release(); }
         }
-        catch { waiting.TryRemove(id, out _); Drop(); return null; }
+        catch { waiting.TryRemove(id, out _); Drop(owner); return null; }
         if (await Task.WhenAny(tcs.Task, Task.Delay(timeout)) != tcs.Task) { waiting.TryRemove(id, out _); return null; }
         return tcs.Task.Result;
     }
@@ -406,15 +426,17 @@ public sealed class Yeelight
                 using var c = new TcpClient();
                 try
                 {
-                    var t = c.ConnectAsync(host, 55443);
-                    if (await Task.WhenAny(t, Task.Delay(600)) != t || !c.Connected) return null;
+                    // отменяемые ожидания: брошенные задачи не сыплют ошибками в журнал
+                    using (var cc = new CancellationTokenSource(600)) await c.ConnectAsync(host, 55443, cc.Token);
+                    if (!c.Connected) return null;
                     var s = c.GetStream();
                     var q = Encoding.ASCII.GetBytes("{\"id\":1,\"method\":\"get_prop\",\"params\":[\"bg_power\"]}\r\n");
                     await s.WriteAsync(q);
                     var buf = new byte[512];
-                    var r = s.ReadAsync(buf).AsTask();
-                    if (await Task.WhenAny(r, Task.Delay(1500)) != r || r.Result <= 0) return null;
-                    var text = Encoding.UTF8.GetString(buf, 0, r.Result);
+                    int n;
+                    using (var rc = new CancellationTokenSource(1500)) n = await s.ReadAsync(buf, rc.Token);
+                    if (n <= 0) return null;
+                    var text = Encoding.UTF8.GetString(buf, 0, n);
                     return text.Contains("\"on\"") || text.Contains("\"off\"") ? host : null;
                 }
                 catch { return null; }

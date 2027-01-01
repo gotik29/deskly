@@ -95,6 +95,8 @@ public sealed class Settings
     public List<string> WidgetDeviceIds { get; set; } = new();
     public List<int> FavoriteColors { get; set; } = new() { 0x8B5CF6, 0x2F7BFF, 0xFF6B4A, 0xFF4FA3 };
     public string? YeelightHost { get; set; }
+    /// Адрес лампы вписан вручную — не стирать его, если лампа временно не отвечает
+    public bool YeelightManual { get; set; }
     public string? BarDeviceId { get; set; }
     /// Порядок комнат: Яндекс отдаёт их каждый раз по-разному — запоминаем свой
     public List<string> RoomOrder { get; set; } = new();
@@ -112,18 +114,33 @@ public sealed class Settings
 
     public static Settings Load()
     {
+        if (!File.Exists(FilePath)) return new();
         try { return JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath)) ?? new(); }
-        catch { return new(); }
+        catch
+        {
+            // файл испорчен — сохраняем копию, чтобы не затереть его совсем
+            try { File.Copy(FilePath, FilePath + ".bad", true); } catch { }
+            return new();
+        }
     }
 
+    readonly object saveLock = new();
+
+    /// Запись целиком во временный файл и подмена — при сбое старые настройки не теряются.
+    /// Зовут и из потока интерфейса, и из фонового потока лампы — поэтому под замком.
     public void Save()
     {
-        try
+        lock (saveLock)
         {
-            Directory.CreateDirectory(Dir);
-            File.WriteAllText(FilePath, JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true }));
+            try
+            {
+                Directory.CreateDirectory(Dir);
+                var tmp = FilePath + ".tmp";
+                File.WriteAllText(tmp, JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true }));
+                File.Move(tmp, FilePath, true);
+            }
+            catch { /* диск недоступен — настройки просто не сохранятся */ }
         }
-        catch { /* диск недоступен — настройки просто не сохранятся */ }
     }
 
     /// Запуск вместе с Windows: HKCU\...\Run

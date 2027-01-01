@@ -31,7 +31,17 @@ public sealed class MainWindow : Window
         Updater.Shared.Changed += OnChanged;
         Closed += (_, _) => { home.Changed -= OnChanged; Updater.Shared.Changed -= OnChanged; };
         // пока тянут полоску яркости, не перерисовываем — иначе она «вырвется» из-под мыши
-        PreviewMouseUp += (_, _) => { if (pendingRender) Dispatcher.InvokeAsync(Render); };
+        PreviewMouseUp += (_, _) => { if (pendingRender) Dispatcher.InvokeAsync(RenderAuto); };
+        // щелчок мимо поля ввода снимает с него фокус (кнопки фокус не берут)
+        PreviewMouseDown += (_, e) =>
+        {
+            if (Keyboard.FocusedElement is TextBox tb && e.OriginalSource is DependencyObject o && !IsInside(o, tb)) Keyboard.ClearFocus();
+        };
+        // отложенная перерисовка — когда поле отпустили и списки закрыли
+        var flush = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        flush.Tick += (_, _) => { if (pendingRender) RenderAuto(); };
+        flush.Start();
+        Closed += (_, _) => flush.Stop();
         Render();
     }
 
@@ -41,11 +51,19 @@ public sealed class MainWindow : Window
     {
         if (queued) return;
         queued = true;
-        Dispatcher.InvokeAsync(() => { queued = false; Render(); }, System.Windows.Threading.DispatcherPriority.Background);
+        Dispatcher.InvokeAsync(() => { queued = false; RenderAuto(); }, System.Windows.Threading.DispatcherPriority.Background);
+    }
+
+    /// Перерисовка по изменениям дома: если печатают в поле или открыт список — позже, иначе собьём
+    void RenderAuto()
+    {
+        if (Keyboard.FocusedElement is TextBox || AnyPopupOpen()) { pendingRender = true; return; }
+        Render();
     }
 
     void Render()
     {
+        // тянут ползунок, печатают в поле или открыт список — перерисуем потом, иначе собьём
         if (Mouse.Captured != null) { pendingRender = true; return; }
         pendingRender = false;
         var offset = body?.VerticalOffset ?? 0;
@@ -58,6 +76,24 @@ public sealed class MainWindow : Window
         body = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = section == "settings" ? SettingsView() : HomeView() };
         Grid.SetColumn(body, 1); root.Children.Add(body);
         body.ScrollToVerticalOffset(offset);
+    }
+
+    static bool IsInside(DependencyObject o, DependencyObject parent)
+    {
+        for (var p = o; p != null; p = p is Visual ? VisualTreeHelper.GetParent(p) : LogicalTreeHelper.GetParent(p))
+            if (p == parent) return true;
+        return false;
+    }
+
+    bool AnyPopupOpen()
+    {
+        bool Walk(DependencyObject o)
+        {
+            if (o is Popup { IsOpen: true }) return true;
+            foreach (var c in LogicalTreeHelper.GetChildren(o)) if (c is DependencyObject d && Walk(d)) return true;
+            return false;
+        }
+        return Walk(root);
     }
 
     void Go(string id)

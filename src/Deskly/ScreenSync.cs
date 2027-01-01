@@ -18,6 +18,7 @@ public sealed class ScreenSync
     /// Что мешает — показываем под переключателем
     public string? Problem { get; private set; }
     int sentCount, grabFails;
+    readonly object gate = new();
 
     Yeelight Lamp => Home.Shared.Lamp;
     Settings Settings => Home.Shared.Settings;
@@ -73,7 +74,8 @@ public sealed class ScreenSync
     public void Stop(bool byRemote = false)
     {
         if (!Enabled) return;
-        Enabled = false;
+        // под замком: фоновый кадр не отправит цвет после восстановления подсветки
+        lock (gate) { Enabled = false; }
         Lamp.ScreenSyncActive = false;
         App.Trace($"экран: выключаю (пульт: {byRemote}), отправлено цветов {sentCount}");
         run?.Cancel(); run = null;
@@ -92,7 +94,16 @@ public sealed class ScreenSync
 
     async Task Loop(CancellationToken ct)
     {
-        using var grabber = new Grabber();
+        Grabber grabber;
+        try { grabber = new Grabber(); }
+        catch (Exception e)
+        {
+            App.Trace("экран: " + e.Message);
+            Problem = "Не получается снять экран — перезапустите Deskly";
+            System.Windows.Application.Current?.Dispatcher.InvokeAsync(() => Stop());
+            return;
+        }
+        using var _g = grabber;
         while (!ct.IsCancellationRequested)
         {
             try
@@ -127,9 +138,10 @@ public sealed class ScreenSync
         var mx = Math.Max(Math.Max(r, g), Math.Max(b, 0.001));
         var rgb = ((int)(r / mx * 255) << 16) | ((int)(g / mx * 255) << 8) | (int)(b / mx * 255);
         var now = DateTime.Now;
-        if (Distance(rgb, sentRgb) > 12 && (now - lastSent).TotalSeconds >= 1.05)
+        // раз в 1,3 с: запас под лимит лампы (60 команд в минуту) для команд пользователя
+        if (Distance(rgb, sentRgb) > 12 && (now - lastSent).TotalSeconds >= 1.3)
         {
-            Lamp.SendScreenColor(rgb);
+            lock (gate) { if (!Enabled) return; Lamp.SendScreenColor(rgb); }
             sentRgb = rgb; lastSent = now;
             if (++sentCount <= 3 || sentCount % 60 == 0) App.Trace($"экран: цвет #{rgb:X6} (всего {sentCount})");
             if (Problem != null) { Problem = null; Home.Shared.NotifyUi(); }
@@ -152,6 +164,7 @@ public sealed class ScreenSync
             memDc = CreateCompatibleDC(screenDc);
             var bmi = new BITMAPINFO { biSize = 40, biWidth = W, biHeight = -H, biPlanes = 1, biBitCount = 32 };
             bitmap = CreateDIBSection(screenDc, ref bmi, 0, out bits, IntPtr.Zero, 0);
+            if (bitmap == IntPtr.Zero || bits == IntPtr.Zero) { ReleaseDC(IntPtr.Zero, screenDc); DeleteDC(memDc); throw new InvalidOperationException("нет памяти под снимок экрана"); }
             old = SelectObject(memDc, bitmap);
             SetStretchBltMode(memDc, 4);   // HALFTONE — честное усреднение, а не выборка точек
             ReleaseDC(IntPtr.Zero, screenDc);
@@ -165,6 +178,7 @@ public sealed class ScreenSync
                 if (!StretchBlt(memDc, 0, 0, W, H, screenDc, area.X, area.Y, area.Width, area.Height, 0x00CC0020)) return null;
             }
             finally { ReleaseDC(IntPtr.Zero, screenDc); }
+            GdiFlush();   // дождаться, пока GDI дорисует кадр
             Marshal.Copy(bits, px, 0, px.Length);
             double sr = 0, sg = 0, sb = 0, sw = 0;
             for (int i = 0; i < px.Length; i += 4)
@@ -201,6 +215,7 @@ public sealed class ScreenSync
         [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr obj);
         [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr dc);
         [DllImport("gdi32.dll")] static extern int SetStretchBltMode(IntPtr dc, int mode);
+        [DllImport("gdi32.dll")] static extern bool GdiFlush();
         [DllImport("gdi32.dll")] static extern bool StretchBlt(IntPtr dst, int x, int y, int w, int h, IntPtr src, int sx, int sy, int sw, int sh, uint rop);
     }
 }
