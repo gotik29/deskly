@@ -50,8 +50,11 @@ enum SharedStore {
 
     /// Шесть любимых цветов для быстрого выбора (меняются в настройках или правым кликом)
     static var favoriteColors: [FavoriteColor] {
-        get { defaults.data(forKey: "favoriteColors").flatMap { try? JSONDecoder().decode([FavoriteColor].self, from: $0) } ?? FavoriteColor.defaults }
-        set { defaults.set(try? JSONEncoder().encode(newValue), forKey: "favoriteColors") }
+        get {
+            let list = defaults.data(forKey: "favoriteColors").flatMap { try? JSONDecoder().decode([FavoriteColor].self, from: $0) } ?? []
+            return list.isEmpty ? FavoriteColor.defaults : Array(list.prefix(6))
+        }
+        set { defaults.set(try? JSONEncoder().encode(Array(newValue.prefix(6))), forKey: "favoriteColors"); reloadWidgets() }
     }
 
     /// Постоянный порядок комнат (id)

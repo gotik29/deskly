@@ -112,7 +112,7 @@ struct SettingsView: View {
                     }
 
                     section("Любимые цвета", "paintpalette.fill") {
-                        FavoriteColorsEditor().padding(14)
+                        FavoriteColorsSettingsRow()
                     }
 
                     section("Один цвет", "paintpalette") {

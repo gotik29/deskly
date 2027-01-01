@@ -69,6 +69,11 @@ enum WidgetPreviewRenderer {
         save(WidgetDevicesView(scrollable: false) {}.frame(width: 440), "widget-devices")
         save(MenuContent(), "main-window")
         save(MainView().frame(width: 1180, height: 900), "main-wide")
+        let savedFavs = SharedStore.favoriteColors
+        save(FavoriteColorsEditor(current: .init(rgb: 0xB45CFF), initialSlot: 3).frame(width: 330).padding(14), "fav-editor")
+        save(FavoriteColorsEditor(initialSlot: 0).frame(width: 330).padding(14), "fav-editor-white")
+        SharedStore.favoriteColors = savedFavs
+        save(FavoriteColorsSettingsRow().frame(width: 460), "fav-settings")
         func saveLight<V: View>(_ v: V, _ name: String) {
             let r = ImageRenderer(content: v.environmentObject(HomeModel.shared).environment(\.colorScheme, .light))
             r.scale = 2
