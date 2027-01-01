@@ -74,6 +74,7 @@ struct HomeEntry: TimelineEntry {
     var error: String?
     var needsToken: Bool
     var pc: PCStatus? = nil
+    var colors: [FavoriteColor] = SharedStore.favoriteColors
 
     static let placeholder = HomeEntry(
         date: .now, title: SharedStore.appTitle,
@@ -191,7 +192,8 @@ struct HomeWidgetView: View {
     private var ringSize: CGFloat {
         switch family {
         case .systemSmall, .systemMedium: return entry.pc != nil ? 48 : 54
-        default: return 54
+        // большой виджет с одним рядом — кольца крупнее, чтобы не было пустоты
+        default: return entry.devices.count <= columns ? 66 : 54
         }
     }
 
@@ -210,17 +212,43 @@ struct HomeWidgetView: View {
                     Text(entry.error ?? "Нет устройств. Выберите комнату или устройства в настройках виджета.")
                         .font(.caption).foregroundStyle(.secondary)
                     Spacer()
+                } else if isBig {
+                    // большой виджет: кольца сразу под шапкой, внизу — цвета и сценарии, без пустоты посередине
+                    Spacer(minLength: 4)
+                    rings
+                    Spacer(minLength: 8)
+                    colorRow
+                    if showScenarios {
+                        scenarioRow.padding(.top, 10)
+                    }
                 } else {
                     Spacer(minLength: 0)
                     rings
                     Spacer(minLength: 0)
                 }
-                if showScenarios {
-                    hairline.padding(.vertical, 8)
-                    scenarioRow
+            }
+        }
+    }
+
+    private var isBig: Bool { family == .systemLarge || family == .systemExtraLarge }
+
+    /// «Один цвет»: нажатие красит весь включённый свет
+    private var colorRow: some View {
+        HStack(spacing: 8) {
+            Text("ОДИН ЦВЕТ").font(.system(size: 9, weight: .bold, design: .rounded)).tracking(1.2)
+                .foregroundStyle(.secondary).fixedSize()
+            Spacer(minLength: 4)
+            ForEach(entry.colors.indices, id: \.self) { i in
+                let dot = Circle().fill(entry.colors[i].color).frame(width: 22, height: 22)
+                    .overlay(Circle().strokeBorder(Color.primary.opacity(0.18), lineWidth: 0.5))
+                    .widgetAccentable(false)
+                if widgetPreviewRender { dot } else {
+                    Button(intent: ApplyColorToAllIntent(index: i)) { dot }.buttonStyle(.plain)
                 }
             }
         }
+        .padding(.horizontal, 10).frame(height: 34)
+        .background(Capsule().fill(Color.primary.opacity(0.07)))
     }
 
     // сценарии Яндекса — кнопками внизу большого виджета

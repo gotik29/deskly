@@ -119,6 +119,21 @@ enum YeelightLAN {
 
 /// Сигнал от виджета приложению: «выключи/включи лампу на монитор целиком».
 /// Виджету в песочнице macOS может не дать доступ к домашней сети, а приложение работает в фоне и такой доступ имеет.
+/// Виджет просит приложение покрасить весь свет в цвет (он лежит в SharedStore.pendingColor)
+enum ColorSignal {
+    static let name = SharedStore.groupID + ".color"
+    static func post() {
+        CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFNotificationName(name as CFString), nil, nil, true)
+    }
+    static func observe(_ handler: @escaping () -> Void) {
+        ColorSignal.handler = handler
+        CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), nil, { _, _, _, _, _ in
+            DispatchQueue.main.async { ColorSignal.handler?() }
+        }, name as CFString, nil, .deliverImmediately)
+    }
+    nonisolated(unsafe) private static var handler: (() -> Void)?
+}
+
 enum BarSignal {
     // имя сигнала — от группы приложений, чтобы разные сборки не слышали друг друга
     static let on = SharedStore.groupID + ".bar.on"

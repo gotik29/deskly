@@ -23,6 +23,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // нажатие на «Лампу на монитор» в виджете — гасим/включаем обе части
         BarSignal.observe { on in Task { @MainActor in Yeelight.shared.setAll(on) } }
         Task { @MainActor in Yeelight.shared.startListening() }
+        // «Один цвет» из виджета
+        ColorSignal.observe {
+            Task { @MainActor in if let c = SharedStore.pendingColor { HomeModel.shared.applyToAll(c) } }
+        }
         Task { @MainActor in LampSync.shared.resume() }
         Task { @MainActor in Updater.shared.startChecking() }
         if !CommandLine.arguments.contains("--background") {

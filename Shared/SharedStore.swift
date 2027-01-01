@@ -54,6 +54,12 @@ enum SharedStore {
         set { defaults.set(try? JSONEncoder().encode(newValue), forKey: "favoriteColors") }
     }
 
+    /// Цвет, который виджет попросил применить ко всему свету
+    static var pendingColor: FavoriteColor? {
+        get { defaults.data(forKey: "pendingColor").flatMap { try? JSONDecoder().decode(FavoriteColor.self, from: $0) } }
+        set { defaults.set(newValue.flatMap { try? JSONEncoder().encode($0) }, forKey: "pendingColor") }
+    }
+
     /// С какого экрана брать цвета для задней подсветки (0 — сам выберет внешний)
     static var screenSyncDisplay: UInt32 {
         get { UInt32(defaults.integer(forKey: "screenSyncDisplay")) }

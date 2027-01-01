@@ -107,6 +107,36 @@ struct SetLightColorIntent: AppIntent {
     }
 }
 
+/// «Один цвет» из виджета: весь включённый свет — любимым цветом номер N
+struct ApplyColorToAllIntent: AppIntent {
+    static let title: LocalizedStringResource = "Один цвет для всего света"
+    static let isDiscoverable = false
+
+    @Parameter(title: "Номер цвета") var index: Int
+
+    init() {}
+    init(index: Int) { self.index = index }
+
+    func perform() async throws -> some IntentResult {
+        let favs = SharedStore.favoriteColors
+        guard favs.indices.contains(index) else { return .result() }
+        let fav = favs[index]
+        // приложение запущено (сверяется с лампой раз в 10 с) — пусть красит оно: и лампы Яндекса, и подсветку
+        let appAlive = SharedStore.barState.map { Date().timeIntervalSince($0.date) < 30 } ?? false
+        SharedStore.pendingColor = fav
+        if appAlive { ColorSignal.post(); return .result() }
+        // приложение не запущено — красим лампы Яндекса сами
+        let lights = (SharedStore.loadSnapshot()?.lights ?? []).filter { $0.isOn && $0.isOnline && !$0.isMonitorBar }
+        var commands: [(deviceID: String, actions: [YandexAPI.Action])] = []
+        for d in lights {
+            if let k = fav.kelvin, let r = d.temperatureRange { commands.append((d.id, [.temperature(min(max(k, r.lowerBound), r.upperBound))])) }
+            else if let rgb = fav.rgb, d.colorModel != nil { commands.append((d.id, [.rgb(rgb)])) }
+        }
+        if !commands.isEmpty { try await HomeActions.send(commands) }
+        return .result()
+    }
+}
+
 struct RunScenarioIntent: AppIntent {
     static let title: LocalizedStringResource = "Запустить сценарий"
     static let isDiscoverable = false

@@ -55,7 +55,6 @@ struct MainView: View {
                     if let info = model.info, !(info.scenarios ?? []).filter({ $0.isActive != false }).isEmpty {
                         item(.scenarios, "Сценарии", "play.circle.fill")
                     }
-                    if SharedStore.pcConfig.isSet { item(.computer, "Компьютер", "desktopcomputer") }
 
                     caption("КОМНАТЫ")
                     ForEach(model.info?.rooms ?? []) { room in
