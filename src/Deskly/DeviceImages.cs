@@ -1,18 +1,13 @@
 using System.IO;
-using System.Net.Http;
 using System.Windows.Media.Imaging;
 
 namespace Deskly;
 
-/// Картинки устройств — как в приложении Яндекса, для любых устройств Умного дома.
-/// Яндекс отдаёт их по типу устройства со своего сервера картинок (40×40, на белом фоне —
-/// поэтому на плитке они в белом кружке). Программа скачивает их сама и хранит в
-/// %LOCALAPPDATA%\Deskly\icons; в выпуск программы они не входят.
-/// Нет картинки для точного типа — берём общий (light.lamp → light), нет и его — «другое».
-/// Лампа на монитор — своя картинка, встроенная в программу.
+/// Картинки устройств. Свои (Images/own-*.png, рисует scripts/make-device-images.swift в ветке macos) —
+/// для любых устройств, внутри программы. В личной сборке главнее картинки из приложения Яндекса
+/// (встраиваются -p:PersonalImages=…, сохраняются в %LOCALAPPDATA%\Deskly\personal и переживают обновления).
 public static class DeviceImages
 {
-    static string Folder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Deskly", "icons");
     /// Вырезанные картинки без фона (как на Mac) из личной сборки — переживают обычные обновления
     static string PersonalFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Deskly", "personal");
     static readonly Dictionary<string, BitmapImage?> personal = new();
@@ -77,82 +72,53 @@ public static class DeviceImages
         if (t.StartsWith("devices.types.remote") || t.StartsWith("devices.types.media_device")) return "device-remote";
         return null;
     }
-    static readonly Dictionary<string, BitmapImage?> cache = new();
-    static readonly HashSet<string> loading = new();
-    static readonly HttpClient Http = CreateHttp();
-    static BitmapImage? lightbar;
 
-    static HttpClient CreateHttp()
+    static readonly Dictionary<string, BitmapImage?> own = new();
+
+    /// Своя картинка по типу устройства — есть для любого устройства
+    public static BitmapImage? Own(Device d, bool isBar)
     {
-        var h = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
-        h.DefaultRequestHeaders.UserAgent.ParseAdd("Deskly-Windows");
-        return h;
-    }
-
-    /// Картинка или null (пока качается — null, после загрузки окна перерисуются сами)
-    public static BitmapImage? Get(Device d, bool isBar)
-    {
-        if (isBar)
-        {
-            try { lightbar ??= Frozen(new BitmapImage(new Uri("pack://application:,,,/device-lightbar.png"))); } catch { }
-            return lightbar;
-        }
-        var type = d.Type;
-        if (string.IsNullOrEmpty(type)) return null;
-        if (cache.TryGetValue(type, out var img)) return img;
-        if (loading.Add(type)) _ = Load(type);
-        return null;
-    }
-
-    static BitmapImage Frozen(BitmapImage b) { b.Freeze(); return b; }
-
-    static IEnumerable<string> Candidates(string type)
-    {
-        // devices.types.light.lamp → devices.types.light.lamp, devices.types.light
-        var t = type;
-        while (t.Count(ch => ch == '.') >= 2)
-        {
-            yield return t;
-            t = t[..t.LastIndexOf('.')];
-        }
-        yield return "devices.types.other";
-    }
-
-    static async Task Load(string type)
-    {
-        BitmapImage? img = null;
+        var name = isBar ? "device-lightbar" : OwnName(d);
+        if (own.TryGetValue(name, out var img)) return img;
         try
         {
-            Directory.CreateDirectory(Folder);
-            var file = Path.Combine(Folder, type + ".jpg");
-            if (!File.Exists(file) || new FileInfo(file).Length == 0)
-            {
-                foreach (var t in Candidates(type))
-                {
-                    using var resp = await Http.GetAsync($"https://avatars.mds.yandex.net/get-iot/icons-devices-{t}.svg/orig");
-                    if (!resp.IsSuccessStatusCode || resp.Content.Headers.ContentType?.MediaType?.StartsWith("image/") != true) continue;
-                    var bytes = await resp.Content.ReadAsByteArrayAsync();
-                    if (bytes.Length < 100) continue;
-                    await File.WriteAllBytesAsync(file, bytes);
-                    break;
-                }
-            }
-            if (File.Exists(file))
-            {
-                img = new BitmapImage();
-                img.BeginInit();
-                img.CacheOption = BitmapCacheOption.OnLoad;   // не держать файл открытым
-                img.UriSource = new Uri(file);
-                img.EndInit();
-                img.Freeze();
-            }
+            var uri = isBar ? "pack://application:,,,/device-lightbar.png" : $"pack://application:,,,/Images/{name}.png";
+            img = new BitmapImage(new Uri(uri));
+            img.Freeze();
         }
-        catch (Exception e) { App.Trace($"картинка {type}: {e.Message}"); }
-        await System.Windows.Application.Current.Dispatcher.InvokeAsync(() =>
-        {
-            cache[type] = img;
-            loading.Remove(type);
-            if (img != null) Home.Shared.NotifyUi();
-        });
+        catch { img = null; }
+        own[name] = img;
+        return img;
     }
+
+    /// Как на Mac (Shared/HomeStyle.swift, ownImageName)
+    static string OwnName(Device d)
+    {
+        var n = d.Name.ToLowerInvariant();
+        var t = d.Type;
+        if (d.IsLight)
+        {
+            if (n.Contains("люстр") || t.EndsWith(".ceiling") || d.IsGroup) return "own-ceiling";
+            if (n.Contains("лент") || t.EndsWith(".strip")) return "own-strip";
+            if (n.Contains("лампа") || n.Contains("ночник") || n.Contains("торшер") || t.EndsWith(".lamp")) return "own-lamp";
+            return "own-bulb";
+        }
+        if (t.StartsWith("devices.types.socket")) return "own-socket";
+        if (t.StartsWith("devices.types.switch")) return "own-switch";
+        if (t.StartsWith("devices.types.thermostat")) return "own-ac";
+        if (t.StartsWith("devices.types.media_device.tv")) return "own-tv";
+        if (t.StartsWith("devices.types.smart_speaker")) return "own-station";
+        if (t.StartsWith("devices.types.remote") || t.StartsWith("devices.types.media_device")) return "own-remote";
+        if (t.StartsWith("devices.types.hub")) return "own-hub";
+        if (t.StartsWith("devices.types.sensor")) return "own-sensor";
+        if (t.StartsWith("devices.types.vacuum_cleaner")) return "own-vacuum";
+        if (t.StartsWith("devices.types.humidifier")) return "own-humidifier";
+        if (t.StartsWith("devices.types.purifier")) return "own-purifier";
+        if (t.StartsWith("devices.types.openable")) return "own-curtain";
+        if (t.StartsWith("devices.types.cooking")) return "own-kettle";
+        return "own-other";
+    }
+
+    /// Картинка для плитки: личная (если есть), иначе своя
+    public static BitmapImage? For(Device d, bool isBar) => Personal(d, isBar) ?? Own(d, isBar);
 }

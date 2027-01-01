@@ -295,21 +295,12 @@ public sealed class MainWindow : Window
         }
         buttons.Children.Add(Ui.Power(on, () => _ = home.Toggle(d, !on)));
         DockPanel.SetDock(buttons, Dock.Right); top.Children.Add(buttons);
-        // картинка устройства, как в приложении Яндекса, — в белом кружке (у картинок Яндекса белый фон);
-        // пока не скачалась или её нет — значок
-        var isBarTile = home.IsBar(d);
-        var cut = DeviceImages.Personal(d, isBarTile) ?? (isBarTile ? DeviceImages.Get(d, true) : null);
-        var pic = cut == null ? DeviceImages.Get(d, isBarTile) : null;
-        UIElement face = pic != null
-            ? new Image { Source = pic, Width = isBarTile ? 38 : 32, Height = isBarTile ? 38 : 32 }
-            : Ui.Icon(d.Glyph, 21, on ? Brushes.Black : Ui.Secondary);
-        if (pic != null) RenderOptions.SetBitmapScalingMode(face, BitmapScalingMode.HighQuality);
-        if (cut != null)
+        // картинка устройства без фона, как на Mac; выключенное — приглушённое
+        if (DeviceImages.For(d, home.IsBar(d)) is { } pic)
         {
-            // картинка без фона, как на Mac: крупно, без кружка; выключенное — приглушённое
             var img = new Image
             {
-                Source = cut, Width = 60, Height = 60, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
+                Source = pic, Width = 60, Height = 60, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
                 Margin = new Thickness(-4, -8, 0, 0), Opacity = on || !d.CanToggle ? 1 : 0.55,
             };
             RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
@@ -319,8 +310,7 @@ public sealed class MainWindow : Window
             top.Children.Add(new Border
             {
                 Width = 46, Height = 46, CornerRadius = new CornerRadius(23), HorizontalAlignment = HorizontalAlignment.Left,
-                Background = on || pic != null ? Brushes.White : Ui.Fill, Child = face,
-                Opacity = pic != null && !on && d.CanToggle ? 0.5 : 1,
+                Background = on ? Brushes.White : Ui.Fill, Child = Ui.Icon(d.Glyph, 21, on ? Brushes.Black : Ui.Secondary),
             });
         g.Children.Add(top);
 
@@ -340,16 +330,16 @@ public sealed class MainWindow : Window
             strips.ColumnDefinitions.Add(new ColumnDefinition());
             strips.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(10) });
             strips.ColumnDefinitions.Add(new ColumnDefinition());
-            var front = Ui.BrightnessBar(lamp.MainOn ? lamp.MainBright : 0, Palette.FromKelvin(4500), v => { if (v < 1) lamp.SetMainPower(false); else _ = home.SetBrightness(d, v); });
-            var back = Ui.BrightnessBar(lamp.BgOn ? lamp.BgBright : 0, lamp.BgColor, v => { if (v < 1) lamp.SetBackPower(false); else lamp.SetBackBright(v); });
-            front.ToolTip = "Спереди"; back.ToolTip = "Сзади";
+            // только показывают яркость; менять — в панели лампы
+            var front = Ui.LevelBar(lamp.MainOn ? lamp.MainBright : 0, Palette.FromKelvin(4500));
+            var back = Ui.LevelBar(lamp.BgOn ? lamp.BgBright : 0, lamp.BgColor);
             Grid.SetColumn(back, 2);
             strips.Children.Add(front); strips.Children.Add(back);
             Grid.SetRow(strips, 2); g.Children.Add(strips);
         }
         else if (d.BrightnessCap != null)
         {
-            var bar = Ui.BrightnessBar(on ? d.Brightness ?? 100 : 0, d.LightColor, v => _ = v < 1 ? home.Toggle(d, false) : home.SetBrightness(d, v));
+            var bar = Ui.LevelBar(on ? d.Brightness ?? 100 : 0, d.LightColor);
             Grid.SetRow(bar, 2); g.Children.Add(bar);
         }
 

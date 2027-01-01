@@ -10,7 +10,7 @@
     <ApplicationIcon>app.ico</ApplicationIcon>
     <AssemblyName>Deskly</AssemblyName>
     <RootNamespace>Deskly</RootNamespace>
-    <Version>0.7.2</Version>
+    <Version>0.8.0</Version>
     <Product>Deskly</Product>
     <Company>gotik29</Company>
     <Description>Deskly — хаб для света: Умный дом Яндекса и лампы Yeelight</Description>
@@ -21,6 +21,7 @@
   <ItemGroup>
     <Resource Include="app.ico" />
     <Resource Include="device-lightbar.png" />
+    <Resource Include="Images\own-*.png" />
   </ItemGroup>
 
   <!-- Личная сборка: dotnet publish -p:PersonalImages=<папка с device-*.png>. Картинки встраиваются

@@ -223,6 +223,17 @@ public static class Ui
         return grid;
     }
 
+    /// Полоска-индикатор яркости на плитке, как на Mac: только показывает, не двигается
+    public static FrameworkElement LevelBar(double level, Color color, double height = 6)
+    {
+        var grid = new Grid { Height = height, IsHitTestVisible = false };
+        grid.Children.Add(new Border { CornerRadius = new CornerRadius(height / 2), Background = Fill });
+        var fill = new Border { CornerRadius = new CornerRadius(height / 2), Background = new SolidColorBrush(color), HorizontalAlignment = HorizontalAlignment.Left };
+        grid.Children.Add(fill);
+        grid.SizeChanged += (_, _) => fill.Width = level > 0 ? Math.Max(height, grid.ActualWidth * Math.Clamp(level, 0, 100) / 100) : 0;
+        return grid;
+    }
+
     /// Горизонтальная полоса яркости цветом света с круглой ручкой — тянуть мышью или щёлкнуть.
     /// Большая (в панели лампы) — со значком солнца и ручкой внутри полосы.
     public static FrameworkElement BrightnessBar(double level, Color color, Action<int> commit, double height = 6, Action<int>? live = null)
