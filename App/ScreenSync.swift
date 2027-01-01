@@ -10,7 +10,7 @@ import SwiftUI
 /// не нагружает Mac. Средний цвет считаем с упором на яркие и насыщенные пиксели, сглаживаем.
 /// Режима «музыки» (set_music) у Light Bar Pro нет, а лимит — 60 команд на одно соединение
 /// («client quota exceeded»). Проверено: новое соединение получает новые 60. Поэтому цвета шлём
-/// по отдельному «быстрому» соединению и переоткрываем его каждые 55 команд — до 4 обновлений
+/// по отдельному «быстрому» соединению и переоткрываем его каждые 55 команд — до 3 обновлений
 /// в секунду. Яркость всегда 100 %: иначе на стене подсветку не видно.
 /// Эффекты (bg_start_cf) не используем — они отключают пульт.
 @MainActor
@@ -45,6 +45,8 @@ final class ScreenSync: NSObject, ObservableObject {
     private var lastColor = Date.distantPast
     private var fast: NWConnection?
     private var fastBroken = false
+    /// Сколько раз подряд соединение не удалось
+    private var failures = 0
     private var fastRetryAt = Date.distantPast
 
     func toggle() { enabled ? stop() : start() }
@@ -190,8 +192,8 @@ final class ScreenSync: NSObject, ObservableObject {
         let rgb = (Int(r / mx * 255) << 16) | (Int(g / mx * 255) << 8) | Int(b / mx * 255)
         let now = Date()
         // до 8 раз в секунду, только если цвет заметно изменился
-        if colorDistance(rgb, sentRGB) > 12, now.timeIntervalSince(lastColor) >= 0.25 {
-            fastSend("bg_set_rgb", [max(1, rgb), "smooth", 250])
+        if colorDistance(rgb, sentRGB) > 12, now.timeIntervalSince(lastColor) >= 0.34 {
+            fastSend("bg_set_rgb", [max(1, rgb), "smooth", 300])
             sentRGB = rgb; lastColor = now
         }
     }
@@ -202,7 +204,9 @@ final class ScreenSync: NSObject, ObservableObject {
     private func fastSend(_ method: String, _ params: [Any]) {
         guard let host = YeelightLAN.host else { return }
         // лампа отвечает на каждую команду; если 2 с после отправки ответов нет — соединение мёртвое
-        if let c = fast, !fastBroken, let since = awaitingSince, Date().timeIntervalSince(since) > 2 {
+        // лампа не отвечает уже 8 с подряд — соединение мёртвое (раньше было 2 с — слишком
+        // поспешно: частые переоткрытия перегружали лампу, и она переставала пускать совсем)
+        if let c = fast, !fastBroken, let since = awaitingSince, Date().timeIntervalSince(since) > 8 {
             markBroken(c)
         }
         if fast == nil || fastBroken {
@@ -234,6 +238,8 @@ final class ScreenSync: NSObject, ObservableObject {
                 if let data, let text = String(data: data, encoding: .utf8) {
                     Task { @MainActor in
                         self?.awaitingSince = nil
+                        self?.failures = 0
+                        if self?.problem?.hasPrefix("Лампа не отвечает") == true { self?.problem = nil }
                         if text.contains("quota") { self?.markBroken(c) }
                     }
                 }
@@ -252,8 +258,11 @@ final class ScreenSync: NSObject, ObservableObject {
         fastBroken = true
         awaitingSince = nil
         c.cancel()
-        // даём лампе освободить место, потом откроем новое
-        fastRetryAt = Date().addingTimeInterval(0.8)
+        // даём лампе освободить место; если не отвечает раз за разом — пауза растёт до 30 с
+        failures += 1
+        let pause = min(30, 3 * pow(2, Double(max(0, failures - 1))))
+        fastRetryAt = Date().addingTimeInterval(pause)
+        if failures >= 3 { problem = "Лампа не отвечает — жду и пробую снова" }
     }
 
     private func colorDistance(_ a: Int, _ b: Int) -> Int {

@@ -65,6 +65,7 @@ final class Yeelight: ObservableObject {
     private var heartbeat: Task<Void, Never>?
     private var connectTask: Task<Void, Never>?
     private var retryTask: Task<Void, Never>?
+    private var retryDelay = 1.0
     /// Переспросы состояния задней части: номер запроса → было ли изменение «чужим»
     private var bgChecks: [Int: Bool] = [:]
     private var bgCheckID = 7000
@@ -99,7 +100,9 @@ final class Yeelight: ObservableObject {
             conn.stateUpdateHandler = { [weak self] st in
                 switch st {
                 case .ready:
-                    Task { @MainActor in if self?.listener === conn { self?.startHeartbeat(conn) } }
+                    Task { @MainActor in
+                        if self?.listener === conn { self?.retryDelay = 1; self?.startHeartbeat(conn) }
+                    }
                 case .failed, .cancelled:
                     Task { @MainActor in if self?.listener === conn { self?.retryListening() } }
                 case .waiting:
@@ -178,8 +181,11 @@ final class Yeelight: ObservableObject {
         listener = nil
         heartbeat?.cancel()
         retryTask?.cancel()
+        // не долбим лампу: 2, 4, 8… до 30 с, пока не ответит
+        retryDelay = min(30, retryDelay * 2)
+        let delay = retryDelay
         retryTask = Task {
-            try? await Task.sleep(for: .seconds(2))
+            try? await Task.sleep(for: .seconds(delay))
             guard !Task.isCancelled else { return }
             startListening()
         }
