@@ -27,7 +27,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ColorSignal.observe {
             Task { @MainActor in if let c = SharedStore.pendingColor { HomeModel.shared.applyToAll(c) } }
         }
-        Task { @MainActor in LampSync.shared.resume() }
         Task { @MainActor in Updater.shared.startChecking() }
         if !CommandLine.arguments.contains("--background") {
             // ссылка из виджета приходит сразу после запуска — ждём её, прежде чем решать
@@ -763,7 +762,6 @@ struct WhitePreset {
 
 struct BackLightControls: View {
     @ObservedObject private var lamp = Yeelight.shared
-    @ObservedObject private var sync = LampSync.shared
     @ObservedObject private var screen = ScreenSync.shared
     @State private var level: Double = 0
     @State private var dragging = false
@@ -804,8 +802,6 @@ struct BackLightControls: View {
                             NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!)
                         }
                 }
-                ToggleRow(title: "Как «\(syncLampName)»", help: "Задняя подсветка и выбранная лампа работают вместе: цвет, яркость, включение",
-                          isOn: $sync.enabled)
             }
         }
         .task {
@@ -814,10 +810,6 @@ struct BackLightControls: View {
         }
         .onChange(of: lamp.bgOn) { _, on in if !dragging { level = on ? Double(lamp.bgBright) : 0 } }
         .onChange(of: lamp.bgBright) { _, v in if !dragging, lamp.bgOn { level = Double(v) } }
-    }
-
-    private var syncLampName: String {
-        HomeModel.shared.info?.devices.first { $0.id == SharedStore.syncLampID }?.name ?? "лампа"
     }
 
     private var status: String {

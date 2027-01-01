@@ -71,8 +71,6 @@ final class Yeelight: ObservableObject {
     private var bgCheckID = 7000
     /// Изменения, пришедшие в это время, — отклик на наши же команды
     private var ownUntil = Date.distantPast
-    /// Изменения не от нас: пульт, приложение Yeelight, Алиса
-    var onExternal: (([String: Any]) -> Void)?
     private var lastReply = Date.distantPast
     private var probeID = 9000
 
@@ -222,7 +220,6 @@ final class Yeelight: ObservableObject {
                 bgOn = on
                 saveShared()
                 syncLog.info("bg_power real=\(v, privacy: .public) changed=\(changed) external=\(external)")
-                if changed, external { onExternal?(["bg_power": v]) }
                 // пульт выключил подсветку, пока шли цвета экрана, — выключаем их, а не шлём цвета в темноту
                 if changed, external, !on, ScreenSync.shared.enabled { ScreenSync.shared.stopByRemote() }
                 continue
@@ -269,10 +266,6 @@ final class Yeelight: ObservableObject {
             if let v = int("bg_flowing") { bgFlowing = v == 1 }
             reachable = true
             syncLog.info("props \(String(describing: p), privacy: .public) external=\(external)")
-            if external {
-                var rest = p; rest["bg_power"] = nil     // вкл/выкл сзади — после ответа на переспрос
-                if !rest.isEmpty { onExternal?(rest) }
-            }
             // крутят яркость пультом — сообщения идут пачкой, сохраняем, когда затихнет
             saveTask?.cancel()
             saveTask = Task {

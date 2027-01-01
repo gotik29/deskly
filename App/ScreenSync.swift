@@ -149,8 +149,6 @@ final class ScreenSync: NSObject, ObservableObject {
                                       rgb: s.colorMode ? s.rgb : nil, kelvin: s.colorMode ? nil : s.ct)
         }
         saved = nil
-        // синхронизация с лампой перенесёт её цвет заново — а не оставит «до цветов экрана»
-        LampSync.shared.resync()
     }
 
     private func fail(_ message: String) {

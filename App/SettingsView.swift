@@ -5,7 +5,6 @@ import SwiftUI
 struct SettingsView: View {
     @EnvironmentObject private var model: HomeModel
     @ObservedObject private var lamp = Yeelight.shared
-    @ObservedObject private var sync = LampSync.shared
     @ObservedObject private var screen = ScreenSync.shared
     @ObservedObject private var updater = Updater.shared
     @State private var confirmUpdate = false
@@ -14,7 +13,6 @@ struct SettingsView: View {
     let openPCGroup: () -> Void
     let done: () -> Void
 
-    @State private var syncLamp = SharedStore.syncLampID
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -100,20 +98,7 @@ struct SettingsView: View {
                         OneColorSettings()
                     }
 
-                    section("Синхронизация", "arrow.left.arrow.right") {
-                        toggleRow("Задняя подсветка как лампа", isOn: $sync.enabled)
-                        divider
-                        HStack {
-                            Text("Лампа").font(.system(size: 13, weight: .medium)).foregroundStyle(HomeStyle.text)
-                            Spacer()
-                            Picker("", selection: $syncLamp) {
-                                ForEach(syncCandidates) { d in Text(d.name).tag(d.id) }
-                            }
-                            .labelsHidden().frame(maxWidth: 220, alignment: .trailing)
-                            .onChange(of: syncLamp) { _, v in SharedStore.syncLampID = v; sync.restart() }
-                        }
-                        .padding(.horizontal, 11).frame(height: 46)
-                        divider
+                    section("Цвета экрана", "display") {
                         toggleRow("Цвета экрана сзади", isOn: Binding(get: { screen.enabled },
                                                                        set: { $0 ? screen.start() : screen.stop() }))
                         if ScreenSync.screens.count > 1 {
@@ -138,10 +123,6 @@ struct SettingsView: View {
     /// Превью не умеет рисовать ScrollView — там без прокрутки
     @ViewBuilder private func scroller<C: View>(@ViewBuilder _ c: () -> C) -> some View {
         if widgetPreviewRender { c() } else { ScrollView { c() } }
-    }
-
-    private var syncCandidates: [Device] {
-        (model.info?.lights ?? []).filter { !$0.isMonitorBar && ($0.colorModel != nil || $0.temperatureRange != nil) }
     }
 
     // MARK: строительные блоки

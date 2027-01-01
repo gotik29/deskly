@@ -97,11 +97,6 @@ enum SharedStore {
         set { defaults.set(Int(newValue), forKey: "screenSyncDisplay") }
     }
 
-    /// Лампа, с которой синхронизируется задняя подсветка ("" — не выбрана)
-    static var syncLampID: String {
-        get { defaults.string(forKey: "syncLampID") ?? "" }
-        set { defaults.set(newValue, forKey: "syncLampID") }
-    }
 
     /// Какое устройство Яндекса — это лампа Yeelight с задней подсветкой (nil — угадать по названию)
     static var barDeviceID: String? {
