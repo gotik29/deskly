@@ -1,6 +1,7 @@
 // Рисует иконку LightHub (1024×1024) по сетке иконок macOS и сохраняет PNG.
-// Чёрная плитка со стеклянным бликом, белое кольцо (как кольца виджета) с коралловым
-// кончиком и светящаяся точка в центре — «источник света».
+// Плоский стиль, без градиентов: чёрная плитка, белый монитор с лампой-панелью сверху
+// и подсветка за экраном двумя акцентами — коралловым и фиолетовым. Это то, что делает
+// приложение: свет в комнате и подсветка цветами экрана.
 // Запуск: swift scripts/make-icon.swift <out.png>
 import AppKit
 
@@ -14,71 +15,49 @@ NSGraphicsContext.saveGraphicsState()
 NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
 let ctx = NSGraphicsContext.current!.cgContext
 let coral = NSColor(srgbRed: 1.0, green: 0.42, blue: 0.29, alpha: 1)
+let violet = NSColor(srgbRed: 0.55, green: 0.36, blue: 0.96, alpha: 1)
+let ink = NSColor(white: 0.07, alpha: 1)
 
-// Плитка по сетке macOS: 824×824 в центре, скругление ~185, мягкая тень
+func rr(_ r: NSRect, _ radius: CGFloat) -> NSBezierPath { NSBezierPath(roundedRect: r, xRadius: radius, yRadius: radius) }
+
+// плитка по сетке macOS: 824×824, скругление ~185, мягкая тень
 let tile = NSRect(x: 100, y: 100, width: 824, height: 824)
-let shape = NSBezierPath(roundedRect: tile, xRadius: 185, yRadius: 185)
+let shape = rr(tile, 185)
 ctx.saveGState()
 ctx.setShadow(offset: CGSize(width: 0, height: -14), blur: 30, color: NSColor.black.withAlphaComponent(0.35).cgColor)
-NSColor.black.setFill(); shape.fill()
+ink.setFill(); shape.fill()
 ctx.restoreGState()
-
 ctx.saveGState()
 shape.addClip()
-// глубокий чёрный с лёгким подъёмом кверху
-NSGradient(colors: [NSColor(white: 0.17, alpha: 1), NSColor(white: 0.03, alpha: 1)])!.draw(in: tile, angle: -90)
-// тёплый отсвет снизу справа — свет кольца на стекле
-NSGradient(colors: [coral.withAlphaComponent(0.22), coral.withAlphaComponent(0)])!
-    .draw(fromCenter: NSPoint(x: 700, y: 330), radius: 0, toCenter: NSPoint(x: 700, y: 330), radius: 520, options: [])
-// стеклянный блик сверху
-NSGradient(colors: [NSColor.white.withAlphaComponent(0.13), NSColor.white.withAlphaComponent(0)])!
-    .draw(in: NSRect(x: tile.minX, y: tile.midY + 40, width: tile.width, height: tile.height / 2 - 40), angle: -90)
+
+// подсветка за экраном: слева коралловая, справа фиолетовая (плоские цвета)
+let halo = NSRect(x: 222, y: 352, width: 580, height: 400)
+ctx.saveGState()
+rr(halo, 70).addClip()
+coral.setFill(); NSRect(x: halo.minX, y: halo.minY, width: halo.width / 2, height: halo.height).fill()
+violet.setFill(); NSRect(x: halo.midX, y: halo.minY, width: halo.width / 2, height: halo.height).fill()
 ctx.restoreGState()
 
-// тонкая светлая кромка плитки
-let rim = NSBezierPath(roundedRect: tile.insetBy(dx: 1.5, dy: 1.5), xRadius: 184, yRadius: 184)
-rim.lineWidth = 3
-NSGradient(colors: [NSColor.white.withAlphaComponent(0.35), NSColor.white.withAlphaComponent(0.04)])!
-    .draw(in: rim.copyOutline(), angle: -90)
-
-// кольцо
-let c = NSPoint(x: 512, y: 512), r: CGFloat = 235, w: CGFloat = 62
-func arc(_ from: CGFloat, _ to: CGFloat) -> NSBezierPath {
-    let p = NSBezierPath()
-    p.appendArc(withCenter: c, radius: r, startAngle: from, endAngle: to, clockwise: true)
-    p.lineWidth = w; p.lineCapStyle = .round
-    return p
-}
-// дорожка
-NSColor.white.withAlphaComponent(0.10).setStroke()
-let track = NSBezierPath(); track.appendArc(withCenter: c, radius: r, startAngle: 0, endAngle: 360)
-track.lineWidth = w; track.stroke()
-// белая дуга (яркость) — от верха по часовой на ~260°
-ctx.saveGState()
-ctx.setShadow(offset: .zero, blur: 40, color: NSColor.white.withAlphaComponent(0.45).cgColor)
-NSColor.white.setStroke(); arc(90, -150).stroke()
-ctx.restoreGState()
-// коралловый кончик со свечением
-ctx.saveGState()
-ctx.setShadow(offset: .zero, blur: 50, color: coral.withAlphaComponent(0.95).cgColor)
-coral.setStroke(); arc(-150, -172).stroke()
-ctx.restoreGState()
-
-// центр — источник света
-ctx.saveGState()
-ctx.setShadow(offset: .zero, blur: 70, color: NSColor.white.withAlphaComponent(0.85).cgColor)
+// монитор: белая рамка, тёмный экран, подставка
+let monitor = NSRect(x: 262, y: 392, width: 500, height: 320)
+NSColor.white.setFill(); rr(monitor, 38).fill()
+ink.setFill(); rr(monitor.insetBy(dx: 24, dy: 24), 18).fill()
 NSColor.white.setFill()
-NSBezierPath(ovalIn: NSRect(x: c.x - 62, y: c.y - 62, width: 124, height: 124)).fill()
+rr(NSRect(x: 482, y: 300, width: 60, height: 100), 10).fill()      // ножка
+rr(NSRect(x: 392, y: 268, width: 240, height: 44), 22).fill()      // основание
+
+// лампа-панель на мониторе
+NSColor.white.setFill(); rr(NSRect(x: 372, y: 730, width: 280, height: 42), 21).fill()
+// луч света на экран — плоский треугольник-веер
+let beam = NSBezierPath()
+beam.move(to: NSPoint(x: 420, y: 730)); beam.line(to: NSPoint(x: 604, y: 730))
+beam.line(to: NSPoint(x: 690, y: 420)); beam.line(to: NSPoint(x: 334, y: 420)); beam.close()
+ctx.saveGState()
+rr(monitor.insetBy(dx: 24, dy: 24), 18).addClip()
+NSColor.white.withAlphaComponent(0.16).setFill(); beam.fill()
 ctx.restoreGState()
 
+ctx.restoreGState()
 NSGraphicsContext.restoreGraphicsState()
 try! rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: out))
 print("ok \(out)")
-
-extension NSBezierPath {
-    /// Контур обводки как фигура — чтобы залить её градиентом
-    func copyOutline() -> NSBezierPath {
-        let cg = self.cgPath.copy(strokingWithWidth: lineWidth, lineCap: .butt, lineJoin: .round, miterLimit: 10)
-        return NSBezierPath(cgPath: cg)
-    }
-}

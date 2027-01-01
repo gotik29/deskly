@@ -28,21 +28,44 @@ struct SettingsView: View {
             scroller {
                 VStack(alignment: .leading, spacing: 20) {
                     section("Обновления", "arrow.down.circle.fill") {
-                        row("Версия", value: updater.available ? "\(updater.current) → \(updater.latest ?? "")" : "\(updater.current) · последняя")
+                        row("Версия", value: updater.current)
                         divider
-                        if updater.available {
-                            if let notes = updater.notes, !notes.isEmpty {
-                                Text(notes).font(.system(size: 11)).foregroundStyle(.secondary)
-                                    .lineLimit(6).fixedSize(horizontal: false, vertical: true).padding(11)
-                                divider
+                        // состояние проверки: проверяем / обновлений нет / найдено обновление
+                        HStack(spacing: 8) {
+                            switch updater.state {
+                            case .checking:
+                                ProgressView().controlSize(.small)
+                                Text("Проверяем…").font(.system(size: 13, weight: .medium))
+                            case .updating:
+                                ProgressView().controlSize(.small)
+                                Text("Устанавливаем… приложение перезапустится").font(.system(size: 13, weight: .medium))
+                            default:
+                                if updater.available {
+                                    Image(systemName: "sparkles").foregroundStyle(HomeStyle.coral)
+                                    Text("Найдено обновление \(updater.latest ?? "")").font(.system(size: 13, weight: .semibold))
+                                } else if updater.lastCheck != nil {
+                                    Image(systemName: "checkmark.circle.fill").foregroundStyle(HomeStyle.okGreen)
+                                    Text("Обновлений нет").font(.system(size: 13, weight: .medium))
+                                } else {
+                                    Text("Ещё не проверяли").font(.system(size: 13, weight: .medium)).foregroundStyle(.secondary)
+                                }
                             }
-                            button(updater.state == .updating ? "Обновляю… приложение перезапустится" : "Обновить до \(updater.latest ?? "")",
-                                   symbol: "arrow.down.circle") { confirmUpdate = true }
-                                .disabled(updater.state == .updating)
-                        } else {
-                            button(updater.state == .checking ? "Проверяю…" : "Проверить обновления", symbol: "arrow.clockwise") {
-                                Task { await updater.check() }
+                            Spacer()
+                            if updater.available {
+                                Button("Установить") { confirmUpdate = true }
+                                    .buttonStyle(.borderedProminent).tint(HomeStyle.coral).controlSize(.small)
+                                    .disabled(updater.state == .updating)
+                            } else {
+                                Button(updater.lastCheck == nil ? "Проверить" : "Проверить снова") { Task { await updater.check() } }
+                                    .controlSize(.small).disabled(updater.state == .checking)
                             }
+                        }
+                        .foregroundStyle(HomeStyle.text)
+                        .padding(.horizontal, 11).frame(height: 46)
+                        if updater.available, let notes = updater.notes, !notes.isEmpty {
+                            divider
+                            Text(notes).font(.system(size: 11)).foregroundStyle(.secondary)
+                                .lineLimit(8).fixedSize(horizontal: false, vertical: true).padding(11)
                         }
                         if case .failed(let msg) = updater.state {
                             divider
@@ -50,8 +73,8 @@ struct SettingsView: View {
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
-                    .alert("Обновить LightHub до \(updater.latest ?? "")?", isPresented: $confirmUpdate) {
-                        Button("Обновить") { updater.update() }
+                    .alert("Установить обновление \(updater.latest ?? "")?", isPresented: $confirmUpdate) {
+                        Button("Установить") { updater.update() }
                         Button("Отмена", role: .cancel) {}
                     } message: {
                         Text("Приложение скачает новый код с GitHub, соберётся заново (пара минут) и перезапустится.")
@@ -225,7 +248,7 @@ struct TokenSetupView: View {
             HStack(spacing: 12) {
                 Image(systemName: "house.fill").font(.system(size: 26, weight: .semibold)).foregroundStyle(.white)
                     .frame(width: 52, height: 52)
-                    .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(HomeStyle.accentGradient)).shadow(color: HomeStyle.violet.opacity(0.6), radius: 12)
+                    .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(HomeStyle.coral))
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Подключите Умный дом").font(.system(size: 20, weight: .bold)).foregroundStyle(HomeStyle.text)
                     Text("Яндекса — займёт минуту").font(.system(size: 13)).foregroundStyle(.secondary)
@@ -237,7 +260,7 @@ struct TokenSetupView: View {
                 Label("Получить ключ на Яндексе", systemImage: "arrow.up.right.square")
                     .font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
                     .frame(maxWidth: .infinity).frame(height: 34)
-                    .background(Capsule().fill(HomeStyle.accentGradient)).shadow(color: HomeStyle.coral.opacity(0.5), radius: 10)
+                    .background(Capsule().fill(HomeStyle.coral))
             }
             .buttonStyle(.plain)
 

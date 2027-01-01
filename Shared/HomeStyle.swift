@@ -15,8 +15,11 @@ enum HomeStyle {
     // тёмная тема: тёмные плитки, включённая чуть светлее (как в Яндексе);
     // светлая: белые плитки на светло-сером фоне (как в «Доме» Apple)
     // «неон и стекло»: плитки — полупрозрачное стекло, включённая светится цветом своей лампы
-    static let onFill = dynamic(w(0.10), w(0.85))
-    static let offFill = dynamic(w(0.045), w(0.5))
+    // плоский стиль: сплошные карточки с тонкой рамкой, без градиентов и свечения
+    static let onFill = dynamic(NSColor(white: 0.135, alpha: 1), NSColor(white: 1, alpha: 1))
+    static let offFill = dynamic(NSColor(white: 0.095, alpha: 1), NSColor(white: 0.985, alpha: 1))
+    static let border = dynamic(w(0.08), k(0.08))
+    static let sidebar = dynamic(NSColor(white: 0.075, alpha: 1), NSColor(white: 0.945, alpha: 1))
     static let onTitle = dynamic(w(0.96), k(0.88))
     static let onSubtitle = dynamic(w(0.62), k(0.55))
     static let offTitle = dynamic(w(0.92), k(0.8))
@@ -35,11 +38,8 @@ enum HomeStyle {
     /// «В сети» у индикаторов — смысловой зелёный
     static let okGreen = Color(red: 0.25, green: 0.85, blue: 0.45)
 
-    /// Фон окна: чёрный (светлая тема — белый с серым)
-    static let background = LinearGradient(
-        colors: [dynamic(NSColor(white: 0.07, alpha: 1), NSColor(white: 0.97, alpha: 1)),
-                 dynamic(NSColor(white: 0.015, alpha: 1), NSColor(white: 0.89, alpha: 1))],
-        startPoint: .top, endPoint: .bottom)
+    /// Фон окна — сплошной
+    static let background = dynamic(NSColor(white: 0.05, alpha: 1), NSColor(white: 0.955, alpha: 1))
 
     /// Цифры — моноширинные, как на приборной панели
     static func mono(_ size: CGFloat, _ weight: Font.Weight = .semibold) -> Font {
@@ -151,51 +151,22 @@ struct DeviceIcon: View {
 struct TileBackground: View {
     let isOn: Bool
     var radius: CGFloat = 16
-    /// Цвет свечения включённого устройства (цвет его света)
+    /// Цвет света включённого устройства — им окрашена рамка
     var glow: Color? = nil
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        let lit = isOn ? (glow ?? HomeStyle.coral) : nil
         shape
             .fill(isOn ? HomeStyle.onFill : HomeStyle.offFill)
-            // цветной отсвет изнутри снизу — как свет лампы на стекле
-            .overlay(
-                shape.fill(RadialGradient(colors: [(lit ?? .clear).opacity(0.28), .clear],
-                                          center: .bottomLeading, startRadius: 4, endRadius: radius * 11))
-            )
-            // рамка: сверху светлее (блик стекла), у включённых — неон цвета света
-            .overlay(
-                shape.strokeBorder(
-                    LinearGradient(colors: lit.map { [$0.opacity(0.9), $0.opacity(0.25)] }
-                                       ?? [HomeStyle.text.opacity(0.16), HomeStyle.text.opacity(0.03)],
-                                   startPoint: .topLeading, endPoint: .bottomTrailing),
-                    lineWidth: isOn ? 1 : 0.6)
-            )
-            .shadow(color: (lit ?? .clear).opacity(0.45), radius: 16, y: 4)
+            .overlay(shape.strokeBorder(isOn ? (glow ?? HomeStyle.coral).opacity(0.85) : HomeStyle.border,
+                                        lineWidth: isOn ? 1.5 : 1))
     }
 }
 
-/// Фон окна: тёмное стекло и пятна света цветом включённых ламп
+/// Фон окна — сплошной цвет (раньше здесь были пятна света; стиль стал плоским)
 struct NeonBackground: View {
     var colors: [Color]
-    var body: some View {
-        ZStack {
-            HomeStyle.background
-            GeometryReader { g in
-                let list = colors.isEmpty ? [HomeStyle.violet.opacity(0.5), HomeStyle.coral.opacity(0.35)] : Array(colors.prefix(3))
-                ForEach(list.indices, id: \.self) { i in
-                    Circle()
-                        .fill(list[i].opacity(colors.isEmpty ? 0.22 : 0.26))
-                        .frame(width: g.size.width * 0.8, height: g.size.width * 0.8)
-                        .blur(radius: 110)
-                        .offset(x: [-0.35, 0.45, -0.1][i % 3] * g.size.width,
-                                y: [-0.15, 0.25, 0.65][i % 3] * g.size.height)
-                }
-            }
-        }
-        .animation(.easeInOut(duration: 1.2), value: colors.count)
-    }
+    var body: some View { HomeStyle.background }
 }
 
 /// Неоновая точка-индикатор: «Облако ●», «Сеть ●»
@@ -205,12 +176,12 @@ struct StatusDot: View {
     var body: some View {
         let c: Color = ok == true ? HomeStyle.okGreen : (ok == false ? .orange : .gray)
         HStack(spacing: 5) {
-            Circle().fill(c).frame(width: 6, height: 6).shadow(color: c, radius: 4)
+            Circle().fill(c).frame(width: 6, height: 6)
             Text(title).font(HomeStyle.caps(10)).tracking(1.2).foregroundStyle(HomeStyle.text.opacity(0.6))
         }
         .padding(.horizontal, 8).frame(height: 20)
-        .background(Capsule().fill(HomeStyle.text.opacity(0.06)))
-        .overlay(Capsule().strokeBorder(HomeStyle.text.opacity(0.08), lineWidth: 0.5))
+        .background(Capsule().fill(HomeStyle.offFill))
+        .overlay(Capsule().strokeBorder(HomeStyle.border, lineWidth: 1))
     }
 }
 

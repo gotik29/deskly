@@ -90,17 +90,19 @@ final class MainWindow: NSObject, NSWindowDelegate {
 
     private func present() {
         if window == nil {
-            let host = NSHostingView(rootView: MenuContent().environmentObject(HomeModel.shared))
-            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 440, height: 600),
-                             styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
+            let host = NSHostingView(rootView: MainView().environmentObject(HomeModel.shared))
+            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1180, height: 780),
+                             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                              backing: .buffered, defer: false)
+            w.minSize = NSSize(width: 860, height: 560)
+            w.collectionBehavior.insert(.fullScreenPrimary)
+            w.setFrameAutosaveName("LightHubMain")
             w.titlebarAppearsTransparent = true
             w.titleVisibility = .hidden
             w.isMovableByWindowBackground = true
             w.isReleasedWhenClosed = false
             w.contentView = host
-            w.setContentSize(host.fittingSize)
-            w.center()
+            if !w.setFrameUsingName("LightHubMain") { w.center() }
             w.delegate = self
             window = w
         }
@@ -206,7 +208,7 @@ struct MenuContent: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text(Self.appTitle)
                     .font(.system(size: 30, weight: .heavy, design: .rounded))
-                    .foregroundStyle(LinearGradient(colors: [HomeStyle.text, HomeStyle.text.opacity(0.7)], startPoint: .top, endPoint: .bottom))
+                    .foregroundStyle(HomeStyle.text)
                 HStack(spacing: 6) {
                     StatusDot(title: "ОБЛАКО", ok: model.info == nil ? nil : model.error == nil)
                     StatusDot(title: "СЕТЬ", ok: Yeelight.shared.reachable)
@@ -214,7 +216,6 @@ struct MenuContent: View {
             }
             Spacer()
             if model.loading { ProgressView().controlSize(.small).padding(.trailing, 4) }
-            CircleButton(symbol: "lightbulb.slash", help: "Выключить весь свет") { model.allLights(false) }
             CircleButton(symbol: "arrow.clockwise", help: "Обновить") { Task { await model.refresh() } }
             CircleButton(symbol: "gearshape.fill", help: "Настройки") { editingSettings = true }
         }
@@ -273,9 +274,8 @@ struct CircleButton: View {
         Button(action: action) {
             Image(systemName: symbol).font(.system(size: 13, weight: .semibold)).foregroundStyle(HomeStyle.text)
                 .frame(width: 32, height: 32)
-                .background(Circle().fill(HomeStyle.text.opacity(0.07)))
-                .overlay(Circle().strokeBorder(LinearGradient(colors: [HomeStyle.text.opacity(0.25), HomeStyle.text.opacity(0.04)],
-                                                              startPoint: .top, endPoint: .bottom), lineWidth: 0.6))
+                .background(Circle().fill(HomeStyle.offFill))
+                .overlay(Circle().strokeBorder(HomeStyle.border, lineWidth: 1))
         }
         .buttonStyle(.plain).help(help)
         .focusEffectDisabled()
@@ -304,16 +304,14 @@ struct SummaryChip: View {
     private var chip: some View {
         HStack(spacing: 8) {
             Image(systemName: symbol).font(.system(size: 15, weight: .semibold)).foregroundStyle(tint)
-                .shadow(color: tint.opacity(0.8), radius: 6)
             VStack(alignment: .leading, spacing: 1) {
                 Text(title.uppercased()).font(HomeStyle.caps(9)).tracking(1.2).foregroundStyle(HomeStyle.text.opacity(0.5))
                 Text(value).font(HomeStyle.mono(13)).foregroundStyle(HomeStyle.text)
             }
         }
         .padding(.horizontal, 12).padding(.vertical, 7)
-        .background(Capsule().fill(HomeStyle.text.opacity(0.06)))
-        .overlay(Capsule().strokeBorder(LinearGradient(colors: [tint.opacity(0.5), HomeStyle.text.opacity(0.05)],
-                                                       startPoint: .leading, endPoint: .trailing), lineWidth: 0.7))
+        .background(Capsule().fill(HomeStyle.offFill))
+        .overlay(Capsule().strokeBorder(HomeStyle.border, lineWidth: 1))
     }
 }
 
@@ -461,7 +459,6 @@ struct DeviceTileButton: View {
                 Capsule()
                     .fill(LinearGradient(colors: glowColors, startPoint: .leading, endPoint: .trailing))
                     .frame(width: level > 0 ? max(8, g.size.width * level / 100) : 0)
-                    .shadow(color: (glowColors.last ?? .clear).opacity(0.8), radius: 6)
             }
             .frame(height: 8)
             .frame(maxHeight: .infinity)
@@ -574,8 +571,7 @@ struct LightControls: View {
             }
             .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous)
-                .strokeBorder(LinearGradient(colors: [HomeStyle.text.opacity(0.28), HomeStyle.text.opacity(0.04)],
-                                             startPoint: .top, endPoint: .bottom), lineWidth: 0.8))
+                .strokeBorder(HomeStyle.border, lineWidth: 1))
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0)
                 .onChanged { v in
@@ -588,7 +584,6 @@ struct LightControls: View {
                 })
         }
         .frame(width: 100, height: 230)
-        .shadow(color: (sliderColors.last ?? .clear).opacity(level > 0 ? 0.45 : 0), radius: 22)
     }
 
     private var sliderColors: [Color] {
@@ -684,7 +679,6 @@ struct ACControls: View {
                                 .fill(selected ? d.acColor : HomeStyle.text.opacity(0.06)))
                             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
                                 .strokeBorder(HomeStyle.text.opacity(selected ? 0.3 : 0.08), lineWidth: 0.6))
-                            .shadow(color: selected ? d.acColor.opacity(0.6) : .clear, radius: 10)
                         }
                         .buttonStyle(.plain)
                     }
@@ -823,8 +817,7 @@ struct BackLightControls: View {
             }
             .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous)
-                .strokeBorder(LinearGradient(colors: [HomeStyle.text.opacity(0.28), HomeStyle.text.opacity(0.04)],
-                                             startPoint: .top, endPoint: .bottom), lineWidth: 0.8))
+                .strokeBorder(HomeStyle.border, lineWidth: 1))
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0)
                 .onChanged { v in
@@ -837,7 +830,6 @@ struct BackLightControls: View {
                 })
         }
         .frame(width: 100, height: 230)
-        .shadow(color: lamp.bgColor.opacity(lamp.bgOn && level > 0 ? 0.5 : 0), radius: 22)
         .opacity(lamp.reachable == nil ? 0.5 : 1)
     }
 
@@ -1062,9 +1054,8 @@ struct SceneGrid: View {
                             Spacer(minLength: 0)
                         }
                         .padding(.horizontal, 9).frame(height: 30)
-                        .background(Capsule().fill(active ? AnyShapeStyle(HomeStyle.accentGradient) : AnyShapeStyle(HomeStyle.text.opacity(0.06))))
-                        .overlay(Capsule().strokeBorder(HomeStyle.text.opacity(active ? 0.35 : 0.10), lineWidth: 0.6))
-                        .shadow(color: active ? HomeStyle.coral.opacity(0.55) : .clear, radius: 10)
+                        .background(Capsule().fill(active ? HomeStyle.coral : HomeStyle.offFill))
+                        .overlay(Capsule().strokeBorder(active ? Color.clear : HomeStyle.border, lineWidth: 1))
                         .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
@@ -1231,7 +1222,9 @@ struct RoomHeader: View {
     let devices: [Device]
     var toggle: ((Bool) -> Void)? = nil
 
-    private var symbol: String {
+    private var symbol: String { Self.symbol(for: title) }
+
+    static func symbol(for title: String) -> String {
         let n = title.lowercased()
         if n.contains("спальн") { return "bed.double.fill" }
         if n.contains("гостин") || n.contains("зал") { return "sofa.fill" }
@@ -1306,7 +1299,6 @@ struct ColorDot: View {
         Circle().fill(color).frame(width: 30, height: 30)
             .overlay(Circle().stroke(Color.primary.opacity(outlined ? 0.15 : 0)))
             .overlay(Circle().strokeBorder(HomeStyle.text.opacity(0.95), lineWidth: 2).padding(-5).opacity(selected ? 1 : 0))
-            .shadow(color: color.opacity(selected ? 0.8 : 0), radius: 10)
             .animation(.easeOut(duration: 0.15), value: selected)
     }
 
@@ -1346,9 +1338,8 @@ struct PowerCircle: View {
             .font(.system(size: size * 0.43, weight: .bold))
             .foregroundStyle(on ? Color.white : HomeStyle.text.opacity(0.85))
             .frame(width: size, height: size)
-            .background(Circle().fill(on ? HomeStyle.coral : HomeStyle.text.opacity(0.08)))
-            .overlay(Circle().strokeBorder(on ? Color.white.opacity(0.5) : HomeStyle.text.opacity(0.2), lineWidth: 0.7))
-            .shadow(color: on ? HomeStyle.coral.opacity(0.7) : .clear, radius: 8)
+            .background(Circle().fill(on ? HomeStyle.coral : HomeStyle.text.opacity(0.07)))
+            .overlay(Circle().strokeBorder(on ? Color.clear : HomeStyle.border, lineWidth: 1))
             .animation(.spring(duration: 0.25), value: on)
     }
 }

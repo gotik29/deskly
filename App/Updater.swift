@@ -41,16 +41,20 @@ final class Updater: ObservableObject {
     func check() async {
         state = .checking
         defer { if state == .checking { state = .idle } }
+        // чтобы «Проверяем…» было видно, а не мелькнуло
+        try? await Task.sleep(for: .milliseconds(600))
         var req = URLRequest(url: URL(string: "https://api.github.com/repos/\(Self.repo)/releases/latest")!)
         req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         req.timeoutInterval = 15
-        guard let (data, resp) = try? await URLSession.shared.data(for: req),
-              (resp as? HTTPURLResponse)?.statusCode == 200,
+        guard let (data, resp) = try? await URLSession.shared.data(for: req) else {
+            state = .failed("Не удалось проверить: нет связи с GitHub"); return
+        }
+        lastCheck = .now
+        guard (resp as? HTTPURLResponse)?.statusCode == 200,
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let tag = json["tag_name"] as? String else { return }
         latest = Self.version(from: tag)
         notes = (json["body"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
-        lastCheck = .now
     }
 
     /// Скачать новый код и пересобрать. Приложение закроется и откроется уже обновлённым.

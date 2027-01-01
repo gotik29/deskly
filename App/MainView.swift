@@ -1,0 +1,287 @@
+import SwiftUI
+
+/// Главное окно: боковая панель с разделами и широкая сетка плиток.
+/// Окно меняет размер и разворачивается на весь экран. Всплывающее окно в строке меню —
+/// отдельное, компактное (`MenuContent`).
+struct MainView: View {
+    @EnvironmentObject private var model: HomeModel
+    @ObservedObject private var lamp = Yeelight.shared
+
+    enum Section: Hashable {
+        case home, favorites, room(String), scenarios, computer, settings
+        case widgetDevices, pcGroup, token
+    }
+    @State private var section: Section = .home
+
+    var body: some View {
+        Group {
+            if !model.hasToken || section == .token {
+                ScrollView {
+                    TokenSetupView(done: { section = .home }, canCancel: model.hasToken)
+                        .frame(maxWidth: 560)
+                        .background(TileBackground(isOn: false, radius: 20))
+                        .padding(40)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                HStack(spacing: 0) {
+                    sidebar.frame(width: 232)
+                    Rectangle().fill(HomeStyle.border).frame(width: 1)
+                    content.frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
+        }
+        .background(HomeStyle.background)
+        .focusEffectDisabled()
+    }
+
+    // MARK: боковая панель
+
+    private var sidebar: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 10) {
+                Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 34, height: 34)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(SharedStore.appTitle).font(.system(size: 17, weight: .bold, design: .rounded))
+                    Text("управление светом").font(.system(size: 11)).foregroundStyle(.secondary)
+                }
+            }
+            .padding(.horizontal, 16).padding(.top, 38).padding(.bottom, 18)
+
+            scroller {
+                VStack(alignment: .leading, spacing: 2) {
+                    item(.home, "Весь дом", "house.fill")
+                    if !favorites.isEmpty { item(.favorites, "Избранное", "star.fill") }
+                    if let info = model.info, !(info.scenarios ?? []).filter({ $0.isActive != false }).isEmpty {
+                        item(.scenarios, "Сценарии", "play.circle.fill")
+                    }
+                    if SharedStore.pcConfig.isSet { item(.computer, "Компьютер", "desktopcomputer") }
+
+                    caption("КОМНАТЫ")
+                    ForEach(model.info?.rooms ?? []) { room in
+                        let devices = (model.info?.devices ?? []).filter { $0.room == room.id && $0.canToggle }
+                        if !devices.isEmpty {
+                            item(.room(room.id), room.name, RoomHeader.symbol(for: room.name),
+                                 badge: devices.filter(\.isOn).count)
+                        }
+                    }
+                }
+                .padding(.horizontal, 10)
+            }
+
+            Spacer(minLength: 8)
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 6) {
+                    StatusDot(title: "ОБЛАКО", ok: model.info == nil ? nil : model.error == nil)
+                    StatusDot(title: "СЕТЬ", ok: lamp.reachable)
+                }
+                item(.settings, "Настройки", "gearshape.fill")
+            }
+            .padding(.horizontal, 10).padding(.bottom, 14)
+        }
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background(HomeStyle.sidebar)
+    }
+
+    private func caption(_ text: String) -> some View {
+        Text(text).font(HomeStyle.caps(10)).tracking(1.4).foregroundStyle(.secondary)
+            .padding(.horizontal, 10).padding(.top, 18).padding(.bottom, 6)
+    }
+
+    private func item(_ s: Section, _ title: String, _ symbol: String, badge: Int = 0) -> some View {
+        let selected = section == s
+        return Button { section = s } label: {
+            HStack(spacing: 10) {
+                Image(systemName: symbol).font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(selected ? Color.white : HomeStyle.coral)
+                    .frame(width: 20)
+                Text(title).font(.system(size: 13, weight: .medium)).lineLimit(1)
+                    .foregroundStyle(selected ? Color.white : HomeStyle.text)
+                Spacer(minLength: 0)
+                if badge > 0 {
+                    Text("\(badge)").font(HomeStyle.mono(11)).foregroundStyle(selected ? Color.white.opacity(0.9) : .secondary)
+                }
+            }
+            .padding(.horizontal, 10).frame(height: 32)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(selected ? HomeStyle.coral : .clear))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: содержимое
+
+    @ViewBuilder private var content: some View {
+        switch section {
+        case .settings:
+            SettingsView(openToken: { section = .token }, openWidget: { section = .widgetDevices },
+                         openPCGroup: { section = .pcGroup }) { section = .home }
+                .frame(maxWidth: 760).frame(maxWidth: .infinity)
+        case .widgetDevices:
+            WidgetDevicesView { section = .settings }.frame(maxWidth: 760).frame(maxWidth: .infinity)
+        case .pcGroup:
+            WidgetDevicesView(mode: .pc) { section = .computer }.frame(maxWidth: 760).frame(maxWidth: .infinity)
+        default:
+            scroller {
+                VStack(alignment: .leading, spacing: 26) {
+                    header
+                    sectionBody
+                }
+                .padding(.horizontal, 32).padding(.vertical, 28)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            }
+        }
+    }
+
+    @ViewBuilder private func scroller<C: View>(@ViewBuilder _ c: () -> C) -> some View {
+        if widgetPreviewRender { c() } else { ScrollView { c() } }
+    }
+
+    private var title: String {
+        switch section {
+        case .home: return "Весь дом"
+        case .favorites: return "Избранное"
+        case .scenarios: return "Сценарии"
+        case .computer: return "Компьютер"
+        case .room(let id): return model.info?.rooms.first { $0.id == id }?.name ?? "Комната"
+        default: return ""
+        }
+    }
+
+    private var header: some View {
+        HStack(alignment: .center, spacing: 12) {
+            Text(title).font(.system(size: 30, weight: .bold, design: .rounded))
+            Spacer()
+            if let info = model.info { summary(info) }
+            if model.loading { ProgressView().controlSize(.small) }
+            CircleButton(symbol: "arrow.clockwise", help: "Обновить") { Task { await model.refresh() } }
+        }
+    }
+
+    private func summary(_ info: UserInfo) -> some View {
+        let lightsOn = info.lights.filter(\.isOn).count
+        let temp = info.sensors.first { $0.instance == "temperature" }
+        let hum = info.sensors.first { $0.instance == "humidity" }
+        let ac = info.devices.first(where: \.isAC)
+        return HStack(spacing: 8) {
+            SummaryChip(symbol: lightsOn > 0 ? "lightbulb.fill" : "lightbulb", tint: HomeStyle.coral,
+                        title: "Освещение", value: lightsOn > 0 ? "Горит \(lightsOn)" : "Выключено",
+                        help: lightsOn > 0 ? "Выключить весь свет" : nil,
+                        action: lightsOn > 0 ? { model.allLights(false) } : nil)
+            if let temp {
+                SummaryChip(symbol: "thermometer.medium", tint: HomeStyle.violet, title: "Климат",
+                            value: [temp.formatted, hum?.formatted].compactMap { $0 }.joined(separator: " · "),
+                            help: ac.map { "Открыть «\($0.name)»" },
+                            action: ac.map { d in { LightPanel.show(deviceID: d.id) } })
+            }
+        }
+    }
+
+    private var favorites: [Device] {
+        let fav = Set(SharedStore.favorites)
+        return SharedStore.sorted((model.info?.devices ?? []).filter { fav.contains($0.id) && $0.canToggle })
+    }
+
+    @ViewBuilder private var sectionBody: some View {
+        if let info = model.info {
+            switch section {
+            case .home:
+                if !favorites.isEmpty { block("Избранное", symbol: "star.fill", devices: favorites) }
+                ForEach(info.devicesByRoom(\.canToggle), id: \.title) { room in
+                    VStack(alignment: .leading, spacing: 12) {
+                        RoomHeader(title: room.title, devices: room.devices) { on in
+                            model.switchDevices(room.devices.filter(\.isOnline).map(\.id), on: on)
+                        }
+                        tiles(room.devices)
+                    }
+                }
+            case .favorites:
+                tiles(favorites)
+            case .room(let id):
+                let devices = SharedStore.sorted(info.devices.filter { $0.room == id && $0.canToggle })
+                RoomHeader(title: "", devices: devices) { on in
+                    model.switchDevices(devices.filter(\.isOnline).map(\.id), on: on)
+                }
+                tiles(devices)
+            case .scenarios:
+                ScenarioGrid(scenarios: (info.scenarios ?? []).filter { $0.isActive != false })
+            case .computer:
+                HStack(spacing: 14) {
+                    PCTile().frame(maxWidth: 360)
+                    PCGroupTile(info: info) { section = .pcGroup }.frame(maxWidth: 360)
+                    Spacer()
+                }
+            default:
+                EmptyView()
+            }
+        } else if model.loading {
+            ProgressView().frame(maxWidth: .infinity).padding(.top, 60)
+        } else if let e = model.error {
+            Label(e, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+        }
+    }
+
+    private func block(_ title: String, symbol: String, devices: [Device]) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                Image(systemName: symbol).font(.system(size: 13, weight: .semibold)).foregroundStyle(HomeStyle.coral)
+                Text(title.uppercased()).font(HomeStyle.caps(12)).tracking(1.6).foregroundStyle(HomeStyle.text.opacity(0.7))
+            }
+            tiles(devices)
+        }
+    }
+
+    /// Сетка плиток под ширину окна
+    @ViewBuilder private func tiles(_ devices: [Device]) -> some View {
+        let ids = devices.map(\.id)
+        if widgetPreviewRender {
+            // превью не рисует LazyVGrid — фиксированные три колонки
+            FixedGrid(items: devices, columns: 3) { DeviceTileButton(device: $0, neighbors: ids) }
+        } else {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 240, maximum: 340), spacing: 14)], alignment: .leading, spacing: 14) {
+                ForEach(devices) { DeviceTileButton(device: $0, neighbors: ids) }
+            }
+        }
+    }
+}
+
+/// Сценарии Яндекса плитками
+struct ScenarioGrid: View {
+    @EnvironmentObject private var model: HomeModel
+    let scenarios: [Scenario]
+    var body: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 220, maximum: 320), spacing: 14)], alignment: .leading, spacing: 14) {
+            ForEach(scenarios) { s in
+                Button { model.runScenario(s) } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "play.fill").font(.system(size: 13, weight: .bold)).foregroundStyle(.white)
+                            .frame(width: 34, height: 34).background(Circle().fill(HomeStyle.violet))
+                        Text(s.name).font(.system(size: 14, weight: .semibold)).foregroundStyle(HomeStyle.text).lineLimit(2)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(12).frame(height: 62)
+                    .background(TileBackground(isOn: false))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+}
+
+/// Сетка с заданным числом колонок без ленивой загрузки (для превью)
+struct FixedGrid<Item: Identifiable, Cell: View>: View {
+    let items: [Item]
+    let columns: Int
+    @ViewBuilder let cell: (Item) -> Cell
+    var body: some View {
+        let rows = stride(from: 0, to: items.count, by: columns).map { Array(items[$0..<min($0 + columns, items.count)]) }
+        Grid(horizontalSpacing: 14, verticalSpacing: 14) {
+            ForEach(rows.indices, id: \.self) { r in
+                GridRow {
+                    ForEach(rows[r]) { cell($0).frame(maxWidth: .infinity) }
+                    ForEach(0..<(columns - rows[r].count), id: \.self) { _ in Color.clear.frame(maxWidth: .infinity, maxHeight: 1) }
+                }
+            }
+        }
+    }
+}

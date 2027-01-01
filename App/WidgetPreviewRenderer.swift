@@ -68,6 +68,7 @@ enum WidgetPreviewRenderer {
         }
         save(WidgetDevicesView(scrollable: false) {}.frame(width: 440), "widget-devices")
         save(MenuContent(), "main-window")
+        save(MainView().frame(width: 1180, height: 900), "main-wide")
         func saveLight<V: View>(_ v: V, _ name: String) {
             let r = ImageRenderer(content: v.environmentObject(HomeModel.shared).environment(\.colorScheme, .light))
             r.scale = 2
