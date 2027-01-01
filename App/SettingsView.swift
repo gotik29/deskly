@@ -6,6 +6,7 @@ struct SettingsView: View {
     @EnvironmentObject private var model: HomeModel
     @ObservedObject private var lamp = Yeelight.shared
     @ObservedObject private var screen = ScreenSync.shared
+    @ObservedObject private var lan = LanPresence.shared
     @ObservedObject private var updater = Updater.shared
     @State private var confirmUpdate = false
     let openToken: () -> Void
@@ -111,6 +112,10 @@ struct SettingsView: View {
                     section("Цвета экрана", "display") {
                         toggleRow("Цвета экрана сзади", isOn: Binding(get: { screen.enabled },
                                                                        set: { $0 ? screen.start() : screen.stop() }))
+                        if let r = lan.remoteText {
+                            Text(r + ". Включите здесь — там остановится.").font(.system(size: 11)).foregroundStyle(.secondary)
+                                .padding(.horizontal, 11).padding(.bottom, 10)
+                        }
                         if ScreenSync.screens.count > 1 {
                             divider
                             ScreenPicker().padding(.horizontal, 11).frame(height: 44)

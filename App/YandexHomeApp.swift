@@ -28,6 +28,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Task { @MainActor in if let c = SharedStore.pendingColor { HomeModel.shared.applyToAll(c) } }
         }
         Task { @MainActor in Updater.shared.startChecking() }
+        Task { @MainActor in LanPresence.shared.start() }   // Deskly на других компьютерах: кто шлёт цвета экрана
         if !CommandLine.arguments.contains("--background") {
             // ссылка из виджета приходит сразу после запуска — ждём её, прежде чем решать
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
@@ -754,6 +755,7 @@ struct WhitePreset {
 struct BackLightControls: View {
     @ObservedObject private var lamp = Yeelight.shared
     @ObservedObject private var screen = ScreenSync.shared
+    @ObservedObject private var lan = LanPresence.shared
     @State private var level: Double = 0
     @State private var dragging = false
 
@@ -786,6 +788,10 @@ struct BackLightControls: View {
                           isOn: Binding(get: { screen.enabled }, set: { $0 ? screen.start() : screen.stop() }))
                 if ScreenSync.screens.count > 1 {
                     ScreenPicker()
+                }
+                if let r = lan.remoteText {
+                    Label(r, systemImage: "display.2").font(.system(size: 11, weight: .medium)).foregroundStyle(HomeStyle.violet)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 if let p = screen.problem {
                     Text(p).font(.system(size: 11)).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
