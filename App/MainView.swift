@@ -12,6 +12,7 @@ struct MainView: View {
         case widgetDevices, pcGroup, token
     }
     @State private var section: Section = .home
+    @Namespace private var selection
 
     var body: some View {
         Group {
@@ -25,13 +26,16 @@ struct MainView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 HStack(spacing: 0) {
+                    // парящая стеклянная панель, как в новых macOS
                     sidebar.frame(width: 232)
-                    Rectangle().fill(HomeStyle.border).frame(width: 1)
+                        .liquidGlass(RoundedRectangle(cornerRadius: 22, style: .continuous), fallback: HomeStyle.sidebar)
+                        .padding(10)
                     content.frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
         }
-        .background(HomeStyle.background)
+        // полупрозрачный фон окна: сквозь него мягко видны обои — стеклу есть что преломлять
+        .background(WindowBackdrop())
         .focusEffectDisabled()
     }
 
@@ -79,7 +83,6 @@ struct MainView: View {
             .padding(.horizontal, 10).padding(.bottom, 14)
         }
         .frame(maxHeight: .infinity, alignment: .top)
-        .background(HomeStyle.sidebar)
     }
 
     private func caption(_ text: String) -> some View {
@@ -89,7 +92,7 @@ struct MainView: View {
 
     private func item(_ s: Section, _ title: String, _ symbol: String, badge: Int = 0) -> some View {
         let selected = section == s
-        return Button { section = s } label: {
+        return Button { withAnimation(.spring(duration: 0.35, bounce: 0.25)) { section = s } } label: {
             HStack(spacing: 10) {
                 Image(systemName: symbol).font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(selected ? Color.white : HomeStyle.coral)
@@ -102,7 +105,13 @@ struct MainView: View {
                 }
             }
             .padding(.horizontal, 10).frame(height: 32)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(selected ? HomeStyle.coral : .clear))
+            .background {
+                if selected {
+                    GlassShape(shape: RoundedRectangle(cornerRadius: 10, style: .continuous),
+                               tint: HomeStyle.coral.opacity(0.9), interactive: true, fallback: HomeStyle.coral)
+                        .matchedGeometryEffect(id: "selection", in: selection)
+                }
+            }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -303,3 +312,16 @@ struct FixedGrid<Item: Identifiable, Cell: View>: View {
 
 
 private struct PCSlot: Identifiable { let id: Int }
+
+
+/// Полупрозрачный фон окна (размытые обои) с лёгким затемнением
+struct WindowBackdrop: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let v = NSVisualEffectView()
+        v.material = .underWindowBackground
+        v.blendingMode = .behindWindow
+        v.state = .active
+        return v
+    }
+    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {}
+}

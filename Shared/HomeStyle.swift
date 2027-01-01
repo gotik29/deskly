@@ -158,18 +158,56 @@ struct TileBackground: View {
     /// Несколько цветов (сцена «Чудо», «Радуга»…) — рамка переливается ими по кругу
     var glowColors: [Color] = []
 
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: radius, style: .continuous) }
+    private var colors: [Color] {
+        if glowColors.count > 1 { return glowColors }
+        return [glow ?? glowColors.first ?? HomeStyle.coral]
+    }
+
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        let colors = glowColors.count > 1 ? glowColors : [glow ?? glowColors.first ?? HomeStyle.coral]
-        shape
-            .fill(isOn ? HomeStyle.onFill : HomeStyle.offFill)
-            .overlay {
-                if isOn {
-                    shape.strokeBorder(AngularGradient(colors: colors + [colors[0]], center: .center), lineWidth: 2)
-                } else {
-                    shape.strokeBorder(HomeStyle.border, lineWidth: 1)
-                }
-            }
+        // Liquid Glass (macOS 26+): стекло, чуть подкрашенное светом включённого устройства
+        let tint: Color? = isOn ? colors[0].opacity(0.18) : nil
+        let fallback: Color = isOn ? HomeStyle.onFill : HomeStyle.offFill
+        return GlassShape(shape: shape, tint: tint, fallback: fallback)
+            .overlay { ring }
+    }
+
+    @ViewBuilder private var ring: some View {
+        if isOn {
+            let c = colors
+            shape.strokeBorder(AngularGradient(colors: c + [c[0]], center: .center), lineWidth: 2)
+        }
+    }
+}
+
+/// Фигура из жидкого стекла (macOS 26+); на старых системах — сплошная заливка с рамкой
+struct GlassShape<S: InsettableShape>: View {
+    let shape: S
+    var tint: Color? = nil
+    var interactive = false
+    var fallback: Color = HomeStyle.offFill
+
+    var body: some View {
+        if #available(macOS 26.0, *) {
+            Color.clear.glassEffect(makeGlass(tint: tint, interactive: interactive), in: shape)
+        } else {
+            shape.fill(fallback).overlay(shape.strokeBorder(HomeStyle.border, lineWidth: 1))
+        }
+    }
+}
+
+@available(macOS 26.0, *)
+func makeGlass(tint: Color?, interactive: Bool) -> Glass {
+    var g = Glass.regular
+    if let tint { g = g.tint(tint) }
+    if interactive { g = g.interactive() }
+    return g
+}
+
+extension View {
+    /// Подложка из жидкого стекла под содержимым
+    func liquidGlass<S: InsettableShape>(_ shape: S, tint: Color? = nil, interactive: Bool = false, fallback: Color = HomeStyle.offFill) -> some View {
+        background(GlassShape(shape: shape, tint: tint, interactive: interactive, fallback: fallback))
     }
 }
 

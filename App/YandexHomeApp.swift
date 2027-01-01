@@ -99,6 +99,8 @@ final class MainWindow: NSObject, NSWindowDelegate {
                              styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                              backing: .buffered, defer: false)
             w.minSize = NSSize(width: 860, height: 560)
+            w.isOpaque = false
+            w.backgroundColor = .clear
             w.collectionBehavior.insert(.fullScreenPrimary)
             w.setFrameAutosaveName("DesklyMain")
             w.titlebarAppearsTransparent = true
@@ -278,8 +280,7 @@ struct CircleButton: View {
         Button(action: action) {
             Image(systemName: symbol).font(.system(size: 13, weight: .semibold)).foregroundStyle(HomeStyle.text)
                 .frame(width: 32, height: 32)
-                .background(Circle().fill(HomeStyle.offFill))
-                .overlay(Circle().strokeBorder(HomeStyle.border, lineWidth: 1))
+                .liquidGlass(Circle(), interactive: true)
         }
         .buttonStyle(.plain).help(help)
         .focusEffectDisabled()
@@ -314,8 +315,7 @@ struct SummaryChip: View {
             }
         }
         .padding(.horizontal, 12).padding(.vertical, 7)
-        .background(Capsule().fill(HomeStyle.offFill))
-        .overlay(Capsule().strokeBorder(HomeStyle.border, lineWidth: 1))
+        .liquidGlass(Capsule(), interactive: true)
     }
 }
 

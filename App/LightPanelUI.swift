@@ -259,8 +259,7 @@ struct AllColorsButton: View {
             Label("Один цвет", systemImage: "paintpalette.fill")
                 .font(.system(size: 12, weight: .semibold)).foregroundStyle(HomeStyle.text)
                 .padding(.horizontal, 12).frame(height: 32)
-                .background(Capsule().fill(HomeStyle.offFill))
-                .overlay(Capsule().strokeBorder(HomeStyle.border, lineWidth: 1))
+                .liquidGlass(Capsule(), interactive: true)
         }
         .buttonStyle(.plain)
         .help("Сделать весь включённый свет одного цвета")
@@ -459,19 +458,6 @@ struct FavoriteColorsSettingsRow: View {
                         .overlay(Circle().strokeBorder(HomeStyle.border, lineWidth: 1))
                 }
                 .buttonStyle(.plain).help(favs[i].name)
-            }
-            if favs.count < 6 {
-                Button {
-                    favs.append(.init(kelvin: 4000))
-                    SharedStore.favoriteColors = favs
-                    NotificationCenter.default.post(name: .favoritesChanged, object: nil)
-                    slot = favs.count - 1; show = true
-                } label: {
-                    Image(systemName: "plus").font(.system(size: 11, weight: .bold)).foregroundStyle(HomeStyle.text)
-                        .frame(width: 22, height: 22)
-                        .overlay(Circle().strokeBorder(HomeStyle.border, style: StrokeStyle(lineWidth: 1, dash: [3])))
-                }
-                .buttonStyle(.plain).help("Добавить цвет (до шести)")
             }
             Button { show = true } label: {
                 Image(systemName: "pencil").font(.system(size: 11, weight: .bold)).foregroundStyle(HomeStyle.text)
