@@ -14,7 +14,6 @@ struct SettingsView: View {
     let openPCGroup: () -> Void
     let done: () -> Void
 
-    @State private var aliases = SharedStore.aliases
     @State private var syncLamp = SharedStore.syncLampID
 
     var body: some View {
@@ -92,23 +91,6 @@ struct SettingsView: View {
 
                     section("Виджет", "square.grid.2x2.fill") {
                         button("Устройства в виджете", symbol: "checklist", action: openWidget)
-                        divider
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text("Короткие имена").font(.system(size: 13, weight: .medium)).foregroundStyle(HomeStyle.text)
-                            Text("Длинные названия в виджете обрезаются — задайте короткое. Пусто — как в Яндексе.")
-                                .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                            ForEach(model.info?.controllable ?? []) { d in
-                                HStack {
-                                    Text(d.name).font(.system(size: 12)).foregroundStyle(HomeStyle.text.opacity(0.8))
-                                        .frame(width: 150, alignment: .leading).lineLimit(1)
-                                    TextField(d.name, text: Binding(
-                                        get: { aliases[d.id] ?? "" },
-                                        set: { aliases[d.id] = $0; SharedStore.aliases = aliases }))
-                                        .textFieldStyle(.roundedBorder).controlSize(.small)
-                                }
-                            }
-                        }
-                        .padding(11)
                     }
 
                     // один набор цветов — и для «любимых» в панелях ламп, и для «Один цвет»
