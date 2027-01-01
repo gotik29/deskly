@@ -125,8 +125,10 @@ public sealed class LightPanel : PanelWindow
 
     protected override void OnKey(KeyEventArgs e)
     {
-        if (Current is not { } d || d.BrightnessCap == null) return;
+        // удержание стрелки даёт ~30 повторов в секунду — это лавина команд лампе и облаку
+        if (e.IsRepeat || Current is not { } d || d.BrightnessCap == null) return;
         var now = home.IsOn(d) ? home.BrightnessOf(d) ?? 100 : 0;
+        if (e.Key == Key.Up && now >= 100 || e.Key == Key.Down && now == 0) return;
         if (e.Key == Key.Up) _ = home.SetBrightness(d, Math.Min(100, now + 10));
         else if (e.Key == Key.Down) { if (now <= 10) _ = home.Toggle(d, false); else _ = home.SetBrightness(d, now - 10); }
     }
@@ -201,7 +203,7 @@ public sealed class LightPanel : PanelWindow
             b.HorizontalAlignment = HorizontalAlignment.Left;
             body.Children.Add(b);
             body.Children.Add(Ui.Spacer(10));
-            body.Children.Add(Ui.Wrap("Адрес можно указать вручную: Настройки → Синхронизация.", 12));
+            body.Children.Add(Ui.Wrap("Адрес можно указать вручную: Настройки → «Лампа на мониторе».", 12));
         }
         return card;
     }
@@ -435,7 +437,8 @@ public sealed class FavoriteEditor : Window
         p.Children.Add(Ui.Spacer(22));
 
         var bottom = new DockPanel();
-        var done = Ui.Pill("Готово", Close, true, null, 36);
+        // «Готово» сначала применяет введённый HEX (кнопки не забирают фокус — поле само не «отпускается»)
+        var done = Ui.Pill("Готово", () => { ApplyHex(hex.Text); Close(); }, true, null, 36);
         DockPanel.SetDock(done, Dock.Right); bottom.Children.Add(done);
         if (Colors.Count > 1)
         {

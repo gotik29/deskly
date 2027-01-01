@@ -37,6 +37,12 @@ public sealed class WidgetWindow : Window
         Render();
     }
 
+    static string Plural(int n, string one, string few, string many)
+    {
+        var m10 = n % 10; var m100 = n % 100;
+        return m10 == 1 && m100 != 11 ? one : m10 is >= 2 and <= 4 && (m100 < 12 || m100 > 14) ? few : many;
+    }
+
     bool queued;
     /// Много изменений подряд (лампа шлёт их пачкой) — перерисовываем один раз
     void QueueRender()
@@ -49,11 +55,30 @@ public sealed class WidgetWindow : Window
     void Render()
     {
         var p = new StackPanel { Margin = new Thickness(18) };
+        // шапка как на Mac (в духе «Погоды»): слева — название и крупная температура в доме,
+        // справа — сколько горит света и влажность
         var head = new DockPanel { Margin = new Thickness(0, 0, 0, 14) };
         var on = home.Lights.Count(d => home.IsOn(d));
-        var lit = Ui.Label(on > 0 ? $"Горит {on}" : "Свет выключен", 13, FontWeights.SemiBold);
-        DockPanel.SetDock(lit, Dock.Right); head.Children.Add(lit);
-        head.Children.Add(Ui.Label("Deskly", 13, FontWeights.SemiBold));
+        var right = new StackPanel { VerticalAlignment = VerticalAlignment.Top };
+        var bulb = Ui.Icon("\uEA80", 13, on > 0 ? new SolidColorBrush(Color.FromRgb(0xFF, 0xD6, 0x0A)) : Ui.Text);
+        bulb.HorizontalAlignment = HorizontalAlignment.Right; bulb.Margin = new Thickness(0, 2, 0, 4);
+        right.Children.Add(bulb);
+        var litText = Ui.Label(on > 0 ? $"Горит {on} {Plural(on, "лампа", "лампы", "ламп")}" : "Свет выключен", 13, FontWeights.SemiBold);
+        litText.HorizontalAlignment = HorizontalAlignment.Right;
+        right.Children.Add(litText);
+        if (home.Humidity is { } hum)
+        {
+            var h = Ui.Label($"Влажность {hum:0}%", 12, FontWeights.Medium, Ui.Secondary); h.HorizontalAlignment = HorizontalAlignment.Right;
+            right.Children.Add(h);
+        }
+        DockPanel.SetDock(right, Dock.Right); head.Children.Add(right);
+        var left = new StackPanel();
+        var title = new StackPanel { Orientation = Orientation.Horizontal };
+        title.Children.Add(Ui.Label("Deskly", 13, FontWeights.SemiBold));
+        var house = Ui.Icon("\uE80F", 10); house.Margin = new Thickness(5, 1, 0, 0); title.Children.Add(house);
+        left.Children.Add(title);
+        left.Children.Add(Ui.Label(home.Temperature is { } t ? $"{Math.Round(t):0}°" : "—", 38, FontWeights.Normal));
+        head.Children.Add(left);
         p.Children.Add(head);
 
         var ids = home.Settings.WidgetDeviceIds;
@@ -94,6 +119,17 @@ public sealed class WidgetWindow : Window
             if (lamp.BgOn) grid.Children.Add(Ui.HalfArc(size, lamp.BgBright / 100.0, lamp.BgColor, false));
             if (lamp.MainOn) grid.Children.Add(Ui.HalfArc(size, lamp.MainBright / 100.0, Color.FromRgb(255, 247, 230), true));
             label = on ? $"{(lamp.MainOn ? lamp.MainBright : 0)} · {(lamp.BgOn ? lamp.BgBright : 0)}" : "Выкл";
+        }
+        else if (d.IsAC)
+        {
+            // кондиционер: кольцо — заданная температура (16…30°) цветом режима, подпись — градусы
+            var mode = d.Mode("thermostat");
+            if (on && d.TargetTemp is { } tt)
+            {
+                var (mn, mx) = d.TargetTempRange;
+                grid.Children.Add(Ui.Arc(size, Math.Max(0.08, (tt - mn) / (double)Math.Max(1, mx - mn)), mode != null ? AC.ModeColor(mode) : Palette.Violet));
+            }
+            label = on ? (d.TargetTemp is { } t2 ? $"{t2}°" : "Вкл") : "Выкл";
         }
         else
         {

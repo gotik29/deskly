@@ -42,27 +42,45 @@ public sealed class Home
 
     public void Start()
     {
+        // адрес лампы известен — подключаемся сразу, не дожидаясь облака (работает и без интернета)
+        if (!string.IsNullOrEmpty(Settings.YeelightHost)) Lamp.Start();
         timer.Start();
         _ = Refresh();
     }
 
-    bool refreshing;
+    bool refreshing, manual;
+    readonly Dictionary<string, DateTime> recent = new();
+
+    /// «Обновить» вручную — с откликом (крутится значок), даже если ничего не поменялось
+    public Task RefreshNow() { manual = true; return Refresh(); }
 
     public async Task Refresh()
     {
         if (Api is not { } api || refreshing) return;
         // «загружаю» показываем, только пока данных нет — иначе лишняя перерисовка каждые 20 с
-        refreshing = true; Loading = true; if (Info == null) Notify();
+        refreshing = true; Loading = true; if (Info == null || manual) Notify();
+        var before = YandexApi.LastRaw;
+        var hadError = Error != null;
         try
         {
-            Info = await api.UserInfo();
+            var fresh = await api.UserInfo();
+            // устройства, которым только что отправили команду, облако ещё пару секунд отдаёт старыми —
+            // оставляем наше состояние, чтобы не было «отката назад»
+            if (Info != null)
+                for (int i = 0; i < fresh.Devices.Count; i++)
+                    if (recent.TryGetValue(fresh.Devices[i].Id, out var t) && DateTime.Now - t < TimeSpan.FromSeconds(3)
+                        && Info.Devices.FirstOrDefault(x => x.Id == fresh.Devices[i].Id) is { } mine)
+                        fresh.Devices[i] = mine;
+            Info = fresh;
             Error = null;
         }
-        catch (Exception e) { Error = e.Message; }
+        catch (Exception e) { Error = YandexApi.Friendly(e); }
         // лампа на монитор есть — держим с ней постоянное соединение
         if (BarDevice != null) Lamp.Start();
         refreshing = false; Loading = false;
-        Notify();
+        // в доме ничего не поменялось — окна не перестраиваем
+        if (manual || YandexApi.LastRaw != before || hadError != (Error != null) || Error != null) Notify();
+        manual = false;
     }
 
     /// Проверить и сохранить ключ. Можно вставить и всю ссылку «…#access_token=…&…»
@@ -79,7 +97,16 @@ public sealed class Home
             Error = null; Notify();
             return null;
         }
-        catch (Exception e) { return e.Message; }
+        catch (Exception e) { return YandexApi.Friendly(e); }
+    }
+
+    /// Сменить ключ: забыть ключ и данные дома, остановить опрос
+    public void Logout()
+    {
+        Settings.Token = null; Settings.Save();
+        Info = null; Error = null;
+        timer.Stop();
+        Notify();
     }
 
     public IEnumerable<Device> Controllable => Info?.Devices.Where(d => d.CanToggle) ?? Enumerable.Empty<Device>();
@@ -137,6 +164,10 @@ public sealed class Home
     /// Температура в доме — с датчика или кондиционера
     public double? Temperature => Info?.Devices.SelectMany(d => d.Properties ?? new())
         .FirstOrDefault(p => p.Instance == "temperature" && p.Value != null)?.Value;
+
+    /// Влажность — с датчика или кондиционера
+    public double? Humidity => Info?.Devices.SelectMany(d => d.Properties ?? new())
+        .FirstOrDefault(p => p.Instance == "humidity" && p.Value != null)?.Value;
 
     public bool InOneColor(Device d) => Settings.OneColorIds.Count == 0 || Settings.OneColorIds.Contains(d.Id);
 
@@ -236,8 +267,9 @@ public sealed class Home
     async Task Run(Device d, object action, bool refresh = true, bool quiet = false)
     {
         if (Api is not { } api) return;
+        recent[d.Id] = DateTime.Now;
         try { await api.Send(d.Id, action); if (!quiet) Error = null; }
-        catch (Exception e) { if (!quiet) Error = $"{d.Name}: {e.Message}"; }
+        catch (Exception e) { if (!quiet) Error = $"{d.Name}: {YandexApi.Friendly(e)}"; }
         Notify();
         if (!refresh) return;
         // Яндекс применяет команду не мгновенно — подтягиваем через полторы секунды

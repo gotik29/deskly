@@ -21,7 +21,7 @@ public sealed class MainWindow : Window
     public MainWindow()
     {
         Title = "Deskly";
-        Width = 1180; Height = 780; MinWidth = 880; MinHeight = 580;
+        Width = 1180; Height = 780; MinWidth = 1000; MinHeight = 580;
         Background = Ui.Background;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         try { Icon = BitmapFrame.Create(new Uri("pack://application:,,,/app.ico")); } catch { }
@@ -210,16 +210,16 @@ public sealed class MainWindow : Window
         var header = new DockPanel { Margin = new Thickness(0, 0, 0, 26), LastChildFill = true };
         var right = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         var lit = home.Lights.Count(d => home.IsOn(d));
-        right.Children.Add(Ui.Chip("\uEA80", Ui.Coral, "Освещение", lit > 0 ? $"Горит {lit}" : "Выключено", () => { }));
+        right.Children.Add(Ui.Chip("\uEA80", Ui.Coral, "Освещение", lit > 0 ? $"Горит {lit}" : "Выключено", null));
         if (home.Temperature is { } t)
         {
             right.Children.Add(new Border { Width = 10 });
-            right.Children.Add(Ui.Chip("\uE9CA", Ui.Violet, "Климат", $"{t:0.0}°", () => { }));
+            right.Children.Add(Ui.Chip("\uE9CA", Ui.Violet, "Климат", $"{t:0.0}°", null));
         }
         right.Children.Add(new Border { Width = 10 });
         right.Children.Add(Ui.Pill("Один цвет", OneColorPopup, false, "\uE790", 44));
         right.Children.Add(new Border { Width = 10 });
-        right.Children.Add(Ui.Circle(home.Loading ? "\uE895" : "\uE72C", () => _ = home.Refresh(), "Обновить", 44));
+        right.Children.Add(Ui.Circle(home.Loading ? "\uE895" : "\uE72C", () => _ = home.RefreshNow(), "Обновить", 44));
         DockPanel.SetDock(right, Dock.Right);
         header.Children.Add(right);
         header.Children.Add(Ui.Label(inRoom ? current.Title : "Весь дом", 34, FontWeights.Bold));
@@ -494,9 +494,9 @@ public sealed class MainWindow : Window
         p.Children.Add(error);
         async Task Connect()
         {
-            error.Text = "Проверяю…";
+            error.Foreground = Ui.Secondary; error.Text = "Проверяю ключ…";
             var e = await home.SaveToken(box.Text);
-            error.Text = e ?? "";
+            error.Foreground = Ui.Warning; error.Text = e ?? "";
             if (e == null) { home.Start(); Render(); }
         }
         box.KeyDown += (_, e) => { if (e.Key == Key.Enter) _ = Connect(); };
@@ -506,6 +506,9 @@ public sealed class MainWindow : Window
         p.Children.Add(new TextBlock { Text = "Ключ хранится только на этом компьютере и даёт доступ только к Умному дому.", Foreground = Ui.Secondary, FontFamily = Ui.Font, Margin = new Thickness(36, 16, 0, 0), TextWrapping = TextWrapping.Wrap, FontSize = 11.5 });
         return p;
     }
+
+    static string Devices(int n) =>
+        $"{n} " + (n % 10 == 1 && n % 100 != 11 ? "устройство" : n % 10 is >= 2 and <= 4 && (n % 100 < 12 || n % 100 > 14) ? "устройства" : "устройств");
 
     public static void Open(string url) { try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); } catch { } }
 
@@ -526,8 +529,8 @@ public sealed class MainWindow : Window
         var version = Updater.Current;
         FrameworkElement upRight = up.State switch
         {
-            Updater.Status.Checking => Ui.Value("Проверяем…"),
-            Updater.Status.Downloading => Ui.Value("Скачиваем…"),
+            Updater.Status.Checking => Ui.Value("Проверяю…"),
+            Updater.Status.Downloading => Ui.Value("Скачиваю…"),
             Updater.Status.Available => Ui.Pill("Установить", () => _ = up.Install(), true, null, 30),
             _ => Ui.Pill("Проверить", () => _ = up.Check(), false, null, 30),
         };
@@ -548,8 +551,12 @@ public sealed class MainWindow : Window
         // Яндекс
         page.Children.Add(Ui.SectionHeader("\uE77B", "Яндекс"));
         page.Children.Add(Ui.Group(
-            Ui.Row("Умный дом", Ui.Value($"{home.Info?.Devices.Count ?? 0} устройств")),
-            Ui.Row("Сменить ключ Яндекса", null, "\uE8D7", () => { s.Token = null; s.Save(); Render(); }),
+            Ui.Row("Умный дом", Ui.Value(Devices(home.Info?.Devices.Count ?? 0))),
+            Ui.Row("Сменить ключ Яндекса", null, "\uE8D7", () =>
+            {
+                if (MessageBox.Show(this, "Забыть ключ Яндекса и подключить заново?", "Deskly", MessageBoxButton.OKCancel, MessageBoxImage.Question) == MessageBoxResult.OK)
+                { home.Logout(); Render(); }
+            }),
             Ui.Row("Открыть Умный дом в браузере", null, "\uE774", () => Open("https://yandex.ru/quasar/iot"))));
 
         // виджет

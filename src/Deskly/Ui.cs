@@ -76,6 +76,8 @@ public static class Ui
         var b = new Button { Content = content, Cursor = Cursors.Hand, Background = Brushes.Transparent, BorderThickness = new Thickness(0), Padding = new Thickness(0), Focusable = false };
         b.Template = PlainTemplate;
         b.Click += (_, e) => { e.Handled = true; click(); };
+        // выключенная кнопка (− / + на пределе) — заметно бледнее
+        b.IsEnabledChanged += (_, _) => b.Opacity = b.IsEnabled ? 1 : 0.35;
         if (tip != null) b.ToolTip = tip;
         Press(b);
         return b;
@@ -204,7 +206,8 @@ public static class Ui
     }
 
     /// Чип-сводка в шапке: «ОСВЕЩЕНИЕ / Горит 4»
-    public static Button Chip(string glyph, Brush tint, string caption, string value, Action click)
+    /// click = null — просто плашка, без наведения и нажатия
+    public static FrameworkElement Chip(string glyph, Brush tint, string caption, string value, Action? click)
     {
         var text = new StackPanel { Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
         text.Children.Add(Caps(caption, 9));
@@ -217,6 +220,7 @@ public static class Ui
             Child = row, Height = 44, Padding = new Thickness(14, 0, 18, 0), CornerRadius = new CornerRadius(22),
             Background = Fill, BorderBrush = Border, BorderThickness = new Thickness(1),
         };
+        if (click == null) return bg;
         Hover(bg, Fill);
         return Plain(bg, click);
     }

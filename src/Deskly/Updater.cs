@@ -76,7 +76,7 @@ public sealed class Updater
 
     public async Task Install()
     {
-        if (downloadUrl == null || Environment.ProcessPath is not { } exe) return;
+        if (State == Status.Downloading || downloadUrl == null || Environment.ProcessPath is not { } exe) return;
         Set(Status.Downloading);
         try
         {

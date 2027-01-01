@@ -178,12 +178,27 @@ public sealed class YandexApi
         return r;
     }
 
+    /// Текст последнего ответа — чтобы не перерисовывать окна, если в доме ничего не поменялось
+    public static string? LastRaw { get; private set; }
+
+    /// Ошибки сети — по-русски, без английских текстов .NET
+    public static string Friendly(Exception e) => e switch
+    {
+        UnauthorizedAccessException u when u.Message.StartsWith("Ключ") => u.Message,
+        TaskCanceledException or TimeoutException => "Облако Яндекса не ответило вовремя — проверьте интернет",
+        HttpRequestException h when h.StatusCode == null => "Нет связи с облаком Яндекса — проверьте интернет",
+        HttpRequestException h => $"Облако Яндекса ответило ошибкой ({(int?)h.StatusCode})",
+        _ => e.Message,
+    };
+
     public async Task<UserInfo> UserInfo()
     {
         using var resp = await Http.SendAsync(Req(HttpMethod.Get, "user/info"));
         if ((int)resp.StatusCode is 401 or 403) throw new UnauthorizedAccessException("Ключ не подходит или истёк. Получите новый.");
         resp.EnsureSuccessStatusCode();
-        var info = JsonSerializer.Deserialize<UserInfo>(await resp.Content.ReadAsStringAsync()) ?? new UserInfo();
+        var text = await resp.Content.ReadAsStringAsync();
+        LastRaw = text;
+        var info = JsonSerializer.Deserialize<UserInfo>(text) ?? new UserInfo();
         return info.MergingGroups();
     }
 

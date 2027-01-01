@@ -132,11 +132,20 @@ public sealed class App : Application
             ContextMenuStrip = new Forms.ContextMenuStrip(),
         };
         tray.ContextMenuStrip.Items.Add("Открыть Deskly", null, (_, _) => ShowMain());
-        tray.ContextMenuStrip.Items.Add("Цвета экрана сзади вкл/выкл", null, (_, _) => ScreenSync.Shared.Toggle());
-        tray.ContextMenuStrip.Items.Add("Виджет на рабочем столе", null, (_, _) =>
+        var screenItem = new Forms.ToolStripMenuItem("Цвета экрана сзади", null, (_, _) =>
+        {
+            ScreenSync.Shared.Toggle();
+            // не включились (лампа не на связи) — сказать, даже если окно закрыто
+            if (!ScreenSync.Shared.Enabled && ScreenSync.Shared.Problem is { } p) tray?.ShowBalloonTip(5000, "Цвета экрана", p, Forms.ToolTipIcon.Warning);
+        });
+        var widgetItem = new Forms.ToolStripMenuItem("Виджет на рабочем столе", null, (_, _) =>
         {
             home.Settings.ShowWidget = !home.Settings.ShowWidget; home.Settings.Save(); ApplyWidget();
         });
+        tray.ContextMenuStrip.Items.Add(screenItem);
+        tray.ContextMenuStrip.Items.Add(widgetItem);
+        // галочки — что сейчас включено
+        tray.ContextMenuStrip.Opening += (_, _) => { screenItem.Checked = ScreenSync.Shared.Enabled; widgetItem.Checked = home.Settings.ShowWidget; };
         tray.ContextMenuStrip.Items.Add("Открыть папку с журналом", null, (_, _) =>
         {
             var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Deskly");
@@ -192,7 +201,7 @@ public sealed class App : Application
     {
         if (Home.Shared.Settings.ShowWidget)
         {
-            widget ??= new WidgetWindow();
+            widget ??= new WidgetWindow { ShowActivated = false };   // не забирать фокус у активного окна
             widget.Show();
         }
         else
@@ -239,11 +248,14 @@ public sealed class App : Application
     {
         try
         {
-            var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Deskly");
-            Directory.CreateDirectory(dir);
-            var f = Path.Combine(dir, "errors.log");
-            if (File.Exists(f) && new FileInfo(f).Length > 1_000_000) File.Move(f, f + ".old", true);
-            File.AppendAllText(f, $"{DateTime.Now:u} {text}\n\n");
+            lock (traceLock)
+            {
+                var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Deskly");
+                Directory.CreateDirectory(dir);
+                var f = Path.Combine(dir, "errors.log");
+                if (File.Exists(f) && new FileInfo(f).Length > 1_000_000) File.Move(f, f + ".old", true);
+                File.AppendAllText(f, $"{DateTime.Now:u} {text}\n\n");
+            }
         }
         catch { }
     }

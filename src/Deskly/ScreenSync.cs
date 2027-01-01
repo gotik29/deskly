@@ -123,7 +123,10 @@ public sealed class ScreenSync
                 // экран заблокирован или сменился — пропускаем кадр
                 if (++grabFails == 30) App.Trace("экран: ошибка снимка: " + e.Message);
             }
-            try { await Task.Delay(160, ct); } catch { return; }
+            // ~3 снимка в секунду хватает (лампе цвет уходит не чаще раза в 1,3 с); лампа пропала
+            // или экран не снимается — реже, чтобы не тратить процессор впустую
+            var pause = !Lamp.Reachable || grabFails > 0 ? 1500 : 330;
+            try { await Task.Delay(pause, ct); } catch { return; }
         }
     }
 
