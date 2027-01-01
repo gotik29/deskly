@@ -502,50 +502,43 @@ struct LightControls: View {
     @EnvironmentObject private var model: HomeModel
     let device: Device
     @State private var level: Double
+    @State private var dragging = false
 
     init(device: Device) {
         self.device = device
         _level = State(initialValue: Double(device.isOn ? (device.brightness ?? 100) : 0))
     }
-    @State private var dragging = false
 
     private var current: Device { model.info?.devices.first { $0.id == device.id } ?? device }
     @ObservedObject private var lamp = Yeelight.shared
     /// Передняя часть лампы на монитор: по сети знаем точнее, чем Яндекс
-    private var frontOn: Bool { lamp.reachable == true ? lamp.mainOn : current.isOn }
+    private var frontOn: Bool { current.isMonitorBar && lamp.reachable == true ? lamp.mainOn : current.isOn }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 0) {
-            main
-            if current.isMonitorBar {
-                Divider().padding(.vertical, 20)
-                BackLightControls()
+        HStack(alignment: .top, spacing: 14) {
+            PartCard(title: current.isMonitorBar ? "Спереди" : "Свет",
+                     status: frontOn ? (current.brightnessCapability != nil ? "\(Int(max(level, 1)))%" : "Вкл") : "Выкл",
+                     isOn: frontOn, toggle: togglePower) {
+                if current.brightnessCapability != nil {
+                    BrightnessBar(level: $level, color: lightColor, dragging: $dragging) { v in
+                        if v < 1 { model.toggle(current, false) } else { model.setBrightness(current, v) }
+                    }
+                }
+                if let r = current.temperatureRange {
+                    SpectrumStrip(kind: .temperature(r), value: whiteValue) { model.setTemperature(current, $0) }
+                }
+                // у лампы на монитор спереди только белый свет — спектра цветов нет
+                if current.colorModel != nil, !current.isMonitorBar {
+                    SpectrumStrip(kind: .hue, value: hueValue) { model.setColor(current, hue: $0) }
+                }
             }
+            if current.isMonitorBar { BackLightControls() }
             if !current.scenes.isEmpty {
-                Divider().padding(.vertical, 20)
-                SceneGrid(device: current).padding(20).frame(width: 280)
+                SceneGrid(device: current).padding(18).frame(width: 300, alignment: .topLeading)
+                    .background(TileBackground(isOn: false, radius: 18))
             }
         }
-    }
-
-    private var main: some View {
-        VStack(spacing: 16) {
-            if current.isMonitorBar {
-                PartHeader(title: "Спереди", status: frontOn ? "\(Int(max(level, 1)))%" : "Выкл", isOn: frontOn) {
-                    let on = !frontOn
-                    if lamp.reachable == false { model.toggle(current, on) } else { lamp.setMainPower(on) }
-                }
-            } else {
-                VStack(spacing: 2) {
-                    Text(current.name.uppercased()).font(HomeStyle.caps(12)).tracking(1.5)
-                    Text(current.isOn ? "\(Int(level))%" : "Выкл").font(HomeStyle.mono(13)).foregroundStyle(.secondary)
-                }
-            }
-            if current.brightnessCapability != nil { slider } else { toggleButton }
-            if current.temperatureRange != nil || current.colorModel != nil { colors }
-        }
-        .padding(20)
-        .frame(width: 230)
+        .padding(16)
         .onAppear { level = Double(current.isOn ? (current.brightness ?? 100) : 0) }
         .onReceive(NotificationCenter.default.publisher(for: .panelArrow)) { n in
             guard current.brightnessCapability != nil, let step = n.object as? Int else { return }
@@ -556,73 +549,27 @@ struct LightControls: View {
         .onChange(of: current.isOn) { _, on in if !dragging { level = on ? Double(current.brightness ?? 100) : 0 } }
     }
 
-    /// Большой вертикальный ползунок
-    private var slider: some View {
-        GeometryReader { g in
-            ZStack(alignment: .bottom) {
-                RoundedRectangle(cornerRadius: 28, style: .continuous).fill(HomeStyle.text.opacity(0.06))
-                Rectangle().fill(LinearGradient(colors: sliderColors, startPoint: .bottom, endPoint: .top))
-                    .frame(height: g.size.height * level / 100)
-                Image(systemName: level > 0 ? "lightbulb.fill" : "lightbulb")
-                    .font(.system(size: 26, weight: .semibold))
-                    .foregroundStyle(level > 12 ? Color.white : Color.secondary)
-                    .padding(.bottom, 18)
-                if dragging { SliderPercent(level: level, darkText: current.isMonitorBar) }
-            }
-            .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous)
-                .strokeBorder(HomeStyle.border, lineWidth: 1))
-            .contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 0)
-                .onChanged { v in
-                    dragging = true
-                    level = snapLevel((1 - v.location.y / g.size.height) * 100)
-                }
-                .onEnded { _ in
-                    dragging = false
-                    if level < 1 { model.toggle(current, false) } else { model.setBrightness(current, Int(level)) }
-                })
-        }
-        .frame(width: 100, height: 230)
-    }
-
-    private var sliderColors: [Color] {
+    private func togglePower() {
         if current.isMonitorBar {
-            // спереди только белый: оттенок по температуре, если Яндекс её сообщил
-            let st = current.colorCapability?.state
-            let k = st?.instance == "temperature_k" ? (st?.value?.number.map { Int($0) } ?? 4500) : 4500
-            return [WhitePreset.color(forKelvin: k)]
+            if lamp.reachable == false { model.toggle(current, !frontOn) } else { lamp.setMainPower(!frontOn) }
+        } else {
+            model.toggle(current, !current.isOn)
         }
-        if let sc = current.currentScene { return ScenePalette.colors(sc) }
-        return [current.lightColor]
     }
 
-    private var toggleButton: some View {
-        Button { model.toggle(current, !current.isOn) } label: {
-            DeviceIcon(symbol: current.symbol, isOn: current.isOn, tint: current.tint, size: 80)
-        }.buttonStyle(.plain)
+    /// Цвет полосы яркости — цвет самого света
+    private var lightColor: Color {
+        if current.isMonitorBar { return WhitePreset.color(forKelvin: current.currentKelvin ?? 4500) }
+        if let sc = current.currentScene { return ScenePalette.colors(sc).first ?? current.lightColor }
+        return current.lightColor
     }
-
-    private var colors: some View {
-        // у лампы на монитор спереди только белый свет — цвета не показываем
-        let hues = current.colorModel != nil && !current.isMonitorBar ? [0, 30, 55, 120, 190, 230, 280, 320] : []
-        let whites = current.temperatureRange != nil ? WhitePreset.all : []
-        return LazyVGrid(columns: Array(repeating: GridItem(.fixed(30), spacing: 12), count: 4), spacing: 12) {
-            let on = current.isOn && current.currentScene == nil
-            let pickedWhite = on ? current.currentKelvin.map { WhitePreset.nearest($0) } : nil
-            let pickedHue = on && current.currentKelvin == nil ? current.currentHue.map { ColorDot.nearestHue($0, in: hues) } : nil
-            ForEach(whites, id: \.kelvin) { p in
-                Button { model.setTemperature(current, p.kelvin) } label: {
-                    ColorDot(color: p.color, selected: pickedWhite == p.kelvin, outlined: true)
-                }.buttonStyle(.plain).help(p.name)
-            }
-            ForEach(hues, id: \.self) { h in
-                Button { model.setColor(current, hue: h) } label: {
-                    ColorDot(color: Color(hue: Double(h) / 360, saturation: 0.85, brightness: 1), selected: pickedHue == h)
-                }.buttonStyle(.plain)
-            }
-        }
-        .frame(width: 156)
+    private var whiteValue: Double? {
+        guard current.isOn, current.currentScene == nil, let k = current.currentKelvin else { return nil }
+        return Double(k)
+    }
+    private var hueValue: Double? {
+        guard current.isOn, current.currentScene == nil, current.currentKelvin == nil, let h = current.currentHue else { return nil }
+        return Double(h)
     }
 }
 
@@ -750,42 +697,40 @@ struct BackLightControls: View {
     @State private var dragging = false
 
     var body: some View {
-        VStack(spacing: 16) {
-            PartHeader(title: "Сзади", status: status, isOn: lamp.bgOn) { lamp.setPower(!lamp.bgOn) }
-                .disabled(lamp.reachable != true)
+        PartCard(title: "Сзади", status: status, isOn: lamp.bgOn, disabled: lamp.reachable != true,
+                 toggle: { lamp.setPower(!lamp.bgOn) }) {
             if lamp.reachable == false {
-                VStack(spacing: 10) {
-                    Image(systemName: "wifi.exclamationmark").font(.system(size: 30)).foregroundStyle(.orange)
-                    Text("Лампа не нашлась в домашней сети. В приложении Yeelight включите «Управление по локальной сети» (LAN Control).")
-                        .font(.system(size: 11)).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                        .fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: 10) {
+                    Label("Лампа не нашлась в домашней сети", systemImage: "wifi.exclamationmark")
+                        .font(.system(size: 13, weight: .semibold)).foregroundStyle(.orange)
+                    Text("В приложении Yeelight включите у лампы «Управление по локальной сети» (LAN Control).")
+                        .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     Button("Повторить") { Task { await lamp.refresh() } }
                 }
-                .frame(height: 230)
             } else {
-                slider
-                colors
-                Toggle(isOn: Binding(get: { screen.enabled }, set: { $0 ? screen.start() : screen.stop() })) {
-                    Text("Цвета экрана").font(.system(size: 12)).lineLimit(1)
+                BrightnessBar(level: $level, color: lamp.bgColor, dragging: $dragging) { v in
+                    if v < 1 { lamp.setPower(false) } else { lamp.setBrightness(v) }
                 }
-                .toggleStyle(.switch).controlSize(.mini)
-                .help("Задняя подсветка повторяет цвета внешнего монитора. Пульт продолжает работать")
+                .disabled(screen.enabled)
+                SpectrumStrip(kind: .temperature(1700...6500),
+                              value: lamp.bgOn && !lamp.bgColorMode && !screen.enabled ? Double(lamp.bgCT) : nil) { lamp.setTemperature($0) }
+                    .disabled(screen.enabled)
+                SpectrumStrip(kind: .hue,
+                              value: lamp.bgOn && lamp.bgColorMode && !screen.enabled ? Double(ColorDot.hue(ofRGB: lamp.bgRGB)) : nil) { lamp.setColor(hue: $0) }
+                    .disabled(screen.enabled)
+                Rectangle().fill(HomeStyle.border).frame(height: 1)
+                ToggleRow(title: "Цвета экрана", help: "Подсветка повторяет цвета внешнего монитора, яркость 100 %. Пульт работает",
+                          isOn: Binding(get: { screen.enabled }, set: { $0 ? screen.start() : screen.stop() }))
                 if let p = screen.problem {
-                    Text(p).font(.system(size: 10)).foregroundStyle(.orange)
-                        .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                    Text(p).font(.system(size: 11)).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
                         .onTapGesture {
                             NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!)
                         }
                 }
-                Toggle(isOn: $sync.enabled) {
-                    Text("Как «Лампа»").font(.system(size: 12)).lineLimit(1)
-                }
-                .toggleStyle(.switch).controlSize(.mini)
-                .help("Задняя подсветка и «Лампа» на столе работают вместе: цвет, яркость, включение. Передняя часть — отдельно")
+                ToggleRow(title: "Как «\(syncLampName)»", help: "Задняя подсветка и выбранная лампа работают вместе: цвет, яркость, включение",
+                          isOn: $sync.enabled)
             }
         }
-        .padding(20)
-        .frame(width: 230)
         .task {
             await lamp.refresh()
             level = lamp.bgOn ? Double(lamp.bgBright) : 0
@@ -794,62 +739,18 @@ struct BackLightControls: View {
         .onChange(of: lamp.bgBright) { _, v in if !dragging, lamp.bgOn { level = Double(v) } }
     }
 
+    private var syncLampName: String {
+        HomeModel.shared.info?.devices.first { $0.id == SharedStore.syncLampID }?.name ?? "лампа"
+    }
+
     private var status: String {
         switch lamp.reachable {
-        case nil: return "Подключаюсь…"
+        case nil: return "…"
         case false: return "Нет связи"
         case true:
-            guard lamp.bgOn else { return "Выкл" }
-            return "\(Int(level))%"
+            if screen.enabled { return "Экран" }
+            return lamp.bgOn ? "\(Int(level))%" : "Выкл"
         }
-    }
-
-    private var slider: some View {
-        GeometryReader { g in
-            ZStack(alignment: .bottom) {
-                RoundedRectangle(cornerRadius: 28, style: .continuous).fill(HomeStyle.text.opacity(0.06))
-                Rectangle().fill(lamp.bgColor).frame(height: g.size.height * level / 100)
-                Image(systemName: level > 0 ? "sun.max.fill" : "sun.min")
-                    .font(.system(size: 26, weight: .semibold))
-                    .foregroundStyle(level > 12 ? Color.black.opacity(0.7) : Color.secondary)
-                    .padding(.bottom, 18)
-                if dragging { SliderPercent(level: level, darkText: true) }
-            }
-            .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous)
-                .strokeBorder(HomeStyle.border, lineWidth: 1))
-            .contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 0)
-                .onChanged { v in
-                    dragging = true
-                    level = snapLevel((1 - v.location.y / g.size.height) * 100)
-                }
-                .onEnded { _ in
-                    dragging = false
-                    if level < 1 { lamp.setPower(false) } else { lamp.setBrightness(Int(level)) }
-                })
-        }
-        .frame(width: 100, height: 230)
-        .opacity(lamp.reachable == nil ? 0.5 : 1)
-    }
-
-    private var colors: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.fixed(30), spacing: 12), count: 4), spacing: 12) {
-            let hues = [0, 30, 55, 120, 190, 230, 280, 320]
-            let pickedWhite = lamp.bgOn && !lamp.bgColorMode && !screen.enabled ? WhitePreset.nearest(lamp.bgCT) : nil
-            let pickedHue = lamp.bgOn && lamp.bgColorMode && !screen.enabled ? ColorDot.nearestHue(ColorDot.hue(ofRGB: lamp.bgRGB), in: hues) : nil
-            ForEach(WhitePreset.all, id: \.kelvin) { p in
-                Button { lamp.setTemperature(p.kelvin) } label: {
-                    ColorDot(color: p.color, selected: pickedWhite == p.kelvin, outlined: true)
-                }.buttonStyle(.plain).help(p.name)
-            }
-            ForEach(hues, id: \.self) { h in
-                Button { lamp.setColor(hue: h) } label: {
-                    ColorDot(color: Color(hue: Double(h) / 360, saturation: 0.85, brightness: 1), selected: pickedHue == h)
-                }.buttonStyle(.plain)
-            }
-        }
-        .frame(width: 156)
     }
 }
 
@@ -906,6 +807,7 @@ enum LightPanel {
         p.titlebarAppearsTransparent = true
         p.titleVisibility = .hidden
         p.standardWindowButton(.miniaturizeButton)?.isHidden = true
+        p.standardWindowButton(.closeButton)?.isHidden = true
         p.standardWindowButton(.zoomButton)?.isHidden = true
         p.isMovableByWindowBackground = true
         p.level = .floating
@@ -973,18 +875,19 @@ struct LightPanelView: View {
     }
 
     private var panelWidth: CGFloat {
-        guard let device else { return 250 }
+        guard let device else { return 352 }
         if device.isAC { return 320 }
-        var w: CGFloat = 250
-        if device.isMonitorBar { w += 230 }
-        if !device.scenes.isEmpty { w += 280 }
+        var w: CGFloat = 352
+        if device.isMonitorBar { w += 334 }
+        if !device.scenes.isEmpty { w += 314 }
         return w
     }
 
     var body: some View {
         VStack(spacing: 0) {
             if let device {
-                HStack(spacing: 8) {
+                HStack(spacing: 10) {
+                    Text(device.name).font(.system(size: 20, weight: .bold, design: .rounded)).lineLimit(1)
                     if model.sending.contains(device.id) {
                         ProgressView().controlSize(.small)
                         Text("Отправляю…").font(.system(size: 12)).foregroundStyle(.secondary)
@@ -995,6 +898,8 @@ struct LightPanelView: View {
                     }
                     Spacer()
                     let allOn = anyOn(device)
+                    // у лампы — переключатели в карточках; общая кнопка нужна лампе на монитор (обе части) и кондиционеру
+                    if device.isMonitorBar || device.isAC {
                     Button {
                         // у лампы на монитор — обе части сразу, напрямую по сети
                         if device.isMonitorBar, Yeelight.shared.reachable == true { Yeelight.shared.setAll(!allOn) }
@@ -1003,13 +908,14 @@ struct LightPanelView: View {
                         PowerCircle(on: allOn)
                     }
                     .buttonStyle(.plain)
-                    .help(device.isMonitorBar ? (allOn ? "Выключить всё" : "Включить всё") : (allOn ? "Выключить" : "Включить"))
+                    .help(device.isMonitorBar ? (allOn ? "Выключить обе части" : "Включить обе части") : (allOn ? "Выключить" : "Включить"))
+                    }
                 }
-                .padding([.top, .horizontal], 12)
+                .padding(.horizontal, 20).padding(.top, 18)
                 if device.isAC {
-                    ACControls(device: device).padding(.top, -8)
+                    ACControls(device: device)
                 } else {
-                    LightControls(device: device).padding(.top, -8)
+                    LightControls(device: device)
                 }
             } else {
                 ProgressView().padding(40)
