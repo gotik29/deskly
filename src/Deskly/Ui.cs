@@ -223,36 +223,80 @@ public static class Ui
         return grid;
     }
 
-    /// Горизонтальная полоса яркости цветом света; тянуть мышью. Большая — со значком солнца.
+    /// Горизонтальная полоса яркости цветом света с круглой ручкой — тянуть мышью или щёлкнуть.
+    /// Большая (в панели лампы) — со значком солнца и ручкой внутри полосы.
     public static FrameworkElement BrightnessBar(double level, Color color, Action<int> commit, double height = 6, Action<int>? live = null)
     {
-        var track = new Grid { Height = height, Cursor = Cursors.Hand, Background = Brushes.Transparent, Tag = "slider" };
-        var bg = new Border { CornerRadius = new CornerRadius(height / 2), Background = Fill };
-        var fill = new Border { CornerRadius = new CornerRadius(height / 2), Background = new SolidColorBrush(color), HorizontalAlignment = HorizontalAlignment.Left };
+        var big = height >= 30;
+        var knobSize = big ? height - 12 : 16;
+        var track = new Grid { Height = Math.Max(height, knobSize), Cursor = Cursors.Hand, Background = Brushes.Transparent, Tag = "slider" };
+        var bg = new Border { Height = height, CornerRadius = new CornerRadius(height / 2), Background = Fill, VerticalAlignment = VerticalAlignment.Center };
+        var fill = new Border { Height = height, CornerRadius = new CornerRadius(height / 2), Background = new SolidColorBrush(color), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center };
+        var knob = new Ellipse
+        {
+            Width = knobSize, Height = knobSize, Fill = Brushes.White, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center,
+            Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 6, ShadowDepth = 1, Opacity = 0.45 },
+            RenderTransformOrigin = new Point(0.5, 0.5), RenderTransform = new ScaleTransform(1, 1),
+        };
         track.Children.Add(bg); track.Children.Add(fill);
         TextBlock? sun = null;
-        if (height >= 30)
+        if (big)
         {
             sun = Icon("\uE706", 16, Brushes.White);
             sun.HorizontalAlignment = HorizontalAlignment.Left; sun.Margin = new Thickness(16, 0, 0, 0);
             track.Children.Add(sun);
         }
+        track.Children.Add(knob);
         double current = level;
+        // отступ ручки от края: у большой полосы она внутри заливки
+        double inset = big ? (height - knobSize) / 2 : 0;
         void Draw()
         {
-            fill.Width = Math.Max(current > 0 ? height : 0, track.ActualWidth * current / 100);
-            if (sun != null) sun.Foreground = current > 12 ? Brushes.White : Secondary;
+            var w = track.ActualWidth;
+            if (big)
+            {
+                var min = height;   // пустая полоса — только круглый «носик»
+                var fw = current > 0 ? Math.Max(min, min + (w - min) * current / 100) : 0;
+                fill.Width = fw;
+                knob.Visibility = current > 0 ? Visibility.Visible : Visibility.Collapsed;
+                knob.Margin = new Thickness(Math.Max(0, fw - knobSize - inset), 0, 0, 0);
+                if (sun != null) sun.Foreground = current > 12 ? new SolidColorBrush(Color.FromArgb(0xCC, 0, 0, 0)) : Secondary;
+                if (sun != null) sun.Visibility = fw > knobSize + 44 || current == 0 ? Visibility.Visible : Visibility.Collapsed;
+            }
+            else
+            {
+                var x = (w - knobSize) * current / 100;
+                fill.Width = current > 0 ? x + knobSize / 2 : 0;
+                knob.Margin = new Thickness(x, 0, 0, 0);
+                knob.Fill = current > 0 ? Brushes.White : new SolidColorBrush(Color.FromRgb(0x8A, 0x8A, 0x8E));
+            }
         }
+        void Grow(bool on) { var st = (ScaleTransform)knob.RenderTransform; st.ScaleX = st.ScaleY = on ? 1.2 : 1; }
+        track.MouseEnter += (_, _) => Grow(true);
+        track.MouseLeave += (_, _) => { if (!track.IsMouseCaptured) Grow(false); };
         track.SizeChanged += (_, _) => Draw();
-        double Pos(MouseEventArgs e) { var v = e.GetPosition(track).X / Math.Max(1, track.ActualWidth) * 100; v = Math.Clamp(Math.Round(v), 0, 100); return v >= 95 ? 100 : v; }
+        double Pos(MouseEventArgs e)
+        {
+            var w = Math.Max(1, track.ActualWidth - knobSize);
+            var v = (e.GetPosition(track).X - knobSize / 2) / w * 100;
+            v = Math.Clamp(Math.Round(v), 0, 100);
+            return v >= 95 ? 100 : v;
+        }
         track.MouseLeftButtonDown += (_, e) => { track.CaptureMouse(); current = Pos(e); Draw(); live?.Invoke((int)current); e.Handled = true; };
         track.MouseMove += (_, e) => { if (track.IsMouseCaptured) { current = Pos(e); Draw(); live?.Invoke((int)current); } };
-        track.MouseLeftButtonUp += (_, e) => { if (!track.IsMouseCaptured) return; track.ReleaseMouseCapture(); commit((int)current); e.Handled = true; };
+        track.MouseLeftButtonUp += (_, e) =>
+        {
+            if (!track.IsMouseCaptured) return;
+            track.ReleaseMouseCapture();
+            if (!track.IsMouseOver) Grow(false);
+            commit((int)current); e.Handled = true;
+        };
         return track;
     }
 
-    /// Полоса выбора: спектр цветов или белый от тёплого к холодному
-    public static FrameworkElement Spectrum(bool hue, Action<Color> pickColor, Action<int>? pickKelvin = null, double height = 36, bool caption = true)
+    /// Полоса выбора: спектр цветов или белый от тёплого к холодному. Кольцо показывает текущий
+    /// выбор (position 0…1, null — не показывать), тянется мышью; цвет применяется, когда отпустили.
+    public static FrameworkElement Spectrum(bool hue, Action<Color> pickColor, Action<int>? pickKelvin = null, double height = 36, bool caption = true, double? position = null)
     {
         var stops = new GradientStopCollection();
         if (hue) for (int h = 0; h <= 360; h += 30) stops.Add(new GradientStop(Palette.FromHsv(h, 0.9, 1), h / 360.0));
@@ -263,25 +307,56 @@ public static class Ui
             stops.Add(new GradientStop(Color.FromRgb(255, 247, 237), 0.65));
             stops.Add(new GradientStop(Color.FromRgb(204, 224, 255), 1));
         }
-        var bar = new Border
+        var grid = new Grid { Height = height, Cursor = Cursors.Hand, Tag = "slider", Background = Brushes.Transparent };
+        grid.Children.Add(new Border
         {
-            Height = height, CornerRadius = new CornerRadius(height / 2), Cursor = Cursors.Hand, Tag = "slider",
+            CornerRadius = new CornerRadius(height / 2),
             Background = new LinearGradientBrush(stops, new Point(0, 0), new Point(1, 0)),
-        };
-        bar.MouseLeftButtonUp += (_, e) =>
+        });
+        var ringSize = height - 6;
+        var ring = new Ellipse
         {
-            var p = Math.Clamp(e.GetPosition(bar).X / Math.Max(1, bar.ActualWidth), 0, 1);
+            Width = ringSize, Height = ringSize, Stroke = Brushes.White, StrokeThickness = 3, HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Center, Fill = Brushes.Transparent,
+            Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 6, ShadowDepth = 1, Opacity = 0.5 },
+            Visibility = position.HasValue ? Visibility.Visible : Visibility.Collapsed, IsHitTestVisible = false,
+        };
+        grid.Children.Add(ring);
+        double p = position ?? 0;
+        void Draw()
+        {
+            var w = grid.ActualWidth;
+            ring.Margin = new Thickness(3 + Math.Clamp(p, 0, 1) * Math.Max(0, w - ringSize - 6), 0, 0, 0);
+            var c = hue ? Palette.FromHsv(p * 360, 0.9, 1) : Palette.FromKelvin(1700 + p * 4800);
+            ring.Fill = new SolidColorBrush(c);
+        }
+        grid.SizeChanged += (_, _) => Draw();
+        double Pos(MouseEventArgs e) => Math.Clamp((e.GetPosition(grid).X - height / 2) / Math.Max(1, grid.ActualWidth - height), 0, 1);
+        grid.MouseLeftButtonDown += (_, e) => { grid.CaptureMouse(); p = Pos(e); ring.Visibility = Visibility.Visible; Draw(); e.Handled = true; };
+        grid.MouseMove += (_, e) => { if (grid.IsMouseCaptured) { p = Pos(e); Draw(); } };
+        grid.MouseLeftButtonUp += (_, e) =>
+        {
+            if (!grid.IsMouseCaptured) return;
+            grid.ReleaseMouseCapture();
             if (hue) pickColor(Palette.FromHsv(p * 360, 0.9, 1));
             else pickKelvin?.Invoke(1700 + (int)(p * 4800));
             e.Handled = true;
         };
-        if (!caption) return bar;
+        if (!caption) return grid;
         var box = new StackPanel();
         var cap = Caps(hue ? "Цвет" : "Белый"); cap.Margin = new Thickness(0, 0, 0, 10);
         box.Children.Add(cap);
-        box.Children.Add(bar);
+        box.Children.Add(grid);
         return box;
     }
+
+    /// Положение на полосе для текущего цвета лампы: оттенок 0…1 или null
+    public static double? HuePosition(Color c)
+    {
+        var sc = System.Drawing.Color.FromArgb(c.R, c.G, c.B);
+        return sc.GetSaturation() < 0.2 ? null : sc.GetHue() / 360.0;
+    }
+    public static double KelvinPosition(int k) => Math.Clamp((k - 1700) / 4800.0, 0, 1);
 
     /// Ряд любимых цветов; справа — карандаш для правки набора
     public static FrameworkElement Favorites(IEnumerable<int> colors, Action<Color> pick, double size = 36, Action? edit = null, double gap = 10)

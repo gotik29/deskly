@@ -123,8 +123,11 @@ public sealed class LightPanel : PanelWindow
                 v => _ = v < 1 ? home.Toggle(d, false) : home.SetBrightness(d, v), 52, v => value.Text = v < 1 ? "Выключено" : $"{v}%"));
         if (d.ColorModel != null && !isBar)
             Section(body, "Любимые", Ui.Favorites(home.Settings.FavoriteColors, c => _ = home.SetColor(d, c), 38, EditColors, 9));
-        if (d.HasWhite) Section(body, "Белый", Ui.Spectrum(false, _ => { }, k => _ = home.SetTemperature(d, k), 36, false));
-        if (d.ColorModel != null && !isBar) Section(body, "Цвет", Ui.Spectrum(true, c => _ = home.SetColor(d, c), null, 36, false));
+        var st = on ? d.ColorCapability?.State : null;
+        double? whitePos = st?.Instance == "temperature_k" && st.Value is { ValueKind: System.Text.Json.JsonValueKind.Number } kv ? Ui.KelvinPosition((int)kv.GetDouble()) : null;
+        double? huePos = st?.Instance is "rgb" or "hsv" ? Ui.HuePosition(d.LightColor) : null;
+        if (d.HasWhite) Section(body, "Белый", Ui.Spectrum(false, _ => { }, k => _ = home.SetTemperature(d, k), 36, false, whitePos));
+        if (d.ColorModel != null && !isBar) Section(body, "Цвет", Ui.Spectrum(true, c => _ = home.SetColor(d, c), null, 36, false, huePos));
         row.Children.Add(main);
 
         if (isBar) row.Children.Add(BackCard(lamp));
@@ -151,8 +154,11 @@ public sealed class LightPanel : PanelWindow
             screen.Children.Add(st);
             body.Children.Add(screen);
             Section(body, "Любимые", Ui.Favorites(home.Settings.FavoriteColors, c => { ScreenSync.Shared.Stop(); lamp.SetBackRgb(Palette.ToRgb(c)); }, 38, EditColors, 9));
-            Section(body, "Белый", Ui.Spectrum(false, _ => { }, k => { ScreenSync.Shared.Stop(); lamp.SetBackKelvin(k); }, 36, false));
-            Section(body, "Цвет", Ui.Spectrum(true, c => { ScreenSync.Shared.Stop(); lamp.SetBackRgb(Palette.ToRgb(c)); }, null, 36, false));
+            var shown = lamp.BgOn && !ScreenSync.Shared.Enabled;
+            Section(body, "Белый", Ui.Spectrum(false, _ => { }, k => { ScreenSync.Shared.Stop(); lamp.SetBackKelvin(k); }, 36, false,
+                shown && !lamp.BgColorMode ? Ui.KelvinPosition(lamp.BgCt) : null));
+            Section(body, "Цвет", Ui.Spectrum(true, c => { ScreenSync.Shared.Stop(); lamp.SetBackRgb(Palette.ToRgb(c)); }, null, 36, false,
+                shown && lamp.BgColorMode ? Ui.HuePosition(lamp.BgColor) : null));
         }
         else
         {
@@ -391,7 +397,7 @@ public sealed class FavoriteEditor : Window
         p.Children.Add(edit);
 
         var cap = Ui.Caps("Цвет"); cap.Margin = new Thickness(0, 20, 0, 10); p.Children.Add(cap);
-        p.Children.Add(Ui.Spectrum(true, col => Set(Palette.ToRgb(col)), null, 32, false));
+        p.Children.Add(Ui.Spectrum(true, col => Set(Palette.ToRgb(col)), null, 32, false, Ui.HuePosition(c)));
         var cap2 = Ui.Caps("Белый"); cap2.Margin = new Thickness(0, 16, 0, 10); p.Children.Add(cap2);
         p.Children.Add(Ui.Spectrum(false, _ => { }, k => Set(Palette.ToRgb(Palette.FromKelvin(k))), 32, false));
         p.Children.Add(Ui.Spacer(22));

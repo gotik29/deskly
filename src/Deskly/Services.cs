@@ -104,6 +104,8 @@ public sealed class Settings
     public bool OneColorBacklight { get; set; } = true;
     /// Экран для «Цвета экрана сзади» (имя устройства Windows, \\.\DISPLAY1)
     public string? ScreenSyncDisplay { get; set; }
+    /// Версия, на плашку обновления которой ответили «Нет»
+    public string? DismissedUpdate { get; set; }
 
     static string Dir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Deskly");
     static string FilePath => Path.Combine(Dir, "settings.json");

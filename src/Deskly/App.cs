@@ -59,6 +59,16 @@ public sealed class App : Application
 
         Trace($"запуск Deskly {Updater.Format(Updater.Current)}");
         if (home.HasToken) home.Start();
+        // вышло обновление — уведомление у часов (один раз на версию), клик открывает окно с плашкой
+        string? notified = null;
+        Updater.Shared.Changed += () =>
+        {
+            var up = Updater.Shared;
+            if (up.State != Updater.Status.Available || up.Latest == null || up.Latest == notified || up.Latest == home.Settings.DismissedUpdate) return;
+            notified = up.Latest;
+            tray?.ShowBalloonTip(8000, "Вышло обновление Deskly " + up.Latest, "Нажмите, чтобы открыть и обновить", Forms.ToolTipIcon.Info);
+        };
+        tray.BalloonTipClicked += (_, _) => ShowMain();
         Updater.Shared.StartChecking();
         ApplyWidget();
         if (!background || !home.HasToken) ShowMain();

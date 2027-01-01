@@ -161,6 +161,8 @@ public sealed class MainWindow : Window
         var current = inRoom ? rooms.FirstOrDefault(r => "room:" + (r.Room?.Id ?? "none") == section) : default;
         if (inRoom && current.Devices == null) { section = "home"; inRoom = false; }
 
+        if (UpdateBanner() is { } banner) page.Children.Add(banner);
+
         var header = new DockPanel { Margin = new Thickness(0, 0, 0, 26), LastChildFill = true };
         var right = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         var lit = home.Lights.Count(d => home.IsOn(d));
@@ -201,6 +203,40 @@ public sealed class MainWindow : Window
         }
         else Group(RoomGlyph(current.Title), current.Title, current.Devices!, page, true);
         return page;
+    }
+
+    /// Плашка сверху: «Вышло обновление Deskly 0.5. Обновить?» — Да / Нет.
+    /// «Нет» прячет её до следующей версии; обновиться можно и потом, в настройках.
+    UIElement? UpdateBanner()
+    {
+        var up = Updater.Shared;
+        var busy = up.State == Updater.Status.Downloading;
+        if (up.Latest == null || up.State is not (Updater.Status.Available or Updater.Status.Downloading or Updater.Status.Failed)) return null;
+        if (up.State == Updater.Status.Failed && up.Message?.StartsWith("Не получилось обновить") != true) return null;
+        if (home.Settings.DismissedUpdate == up.Latest && !busy) return null;
+
+        var row = new DockPanel();
+        var icon = Ui.Icon("\uE896", 22, Ui.Coral); icon.Margin = new Thickness(0, 0, 14, 0);
+        DockPanel.SetDock(icon, Dock.Left); row.Children.Add(icon);
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        if (busy) buttons.Children.Add(Ui.Value("Скачиваю…"));
+        else
+        {
+            buttons.Children.Add(Ui.Pill("Нет", () => { home.Settings.DismissedUpdate = up.Latest; home.SettingsChanged(); }, false, null, 34));
+            buttons.Children.Add(new Border { Width = 8 });
+            buttons.Children.Add(Ui.Pill("Да, обновить", () => _ = up.Install(), true, null, 34));
+        }
+        DockPanel.SetDock(buttons, Dock.Right); row.Children.Add(buttons);
+        var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) };
+        text.Children.Add(Ui.Label($"Вышло обновление Deskly {up.Latest}", 14, FontWeights.SemiBold));
+        text.Children.Add(up.State == Updater.Status.Failed ? Ui.Wrap(up.Message ?? "", 12, Ui.Warning)
+            : Ui.Label(busy ? "Скачиваю новую версию — программа перезапустится сама" : "Обновить сейчас?", 12, null, Ui.Secondary));
+        row.Children.Add(text);
+        return new Border
+        {
+            Child = row, Padding = new Thickness(18, 14, 16, 14), CornerRadius = new CornerRadius(16), Margin = new Thickness(0, 0, 0, 22),
+            Background = Ui.Fill, BorderBrush = new SolidColorBrush(Color.FromArgb(0x99, 0xFF, 0x6B, 0x4A)), BorderThickness = new Thickness(1.5),
+        };
     }
 
     /// Раздел: значок, название прописными, справа «Включено 2 из 3 ⏻» — вкл/выкл всё разом
