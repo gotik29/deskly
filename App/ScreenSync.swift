@@ -10,8 +10,8 @@ import SwiftUI
 /// не нагружает Mac. Средний цвет считаем с упором на яркие и насыщенные пиксели, сглаживаем.
 /// Режима «музыки» (set_music) у Light Bar Pro нет, а лимит — 60 команд на одно соединение
 /// («client quota exceeded»). Проверено: новое соединение получает новые 60. Поэтому цвета шлём
-/// по отдельному «быстрому» соединению и переоткрываем его каждые 55 команд — до 3 обновлений
-/// в секунду. Яркость всегда 100 %: иначе на стене подсветку не видно.
+/// по отдельному «быстрому» соединению и переоткрываем его каждые 55 команд — 1 обновление
+/// в секунду с плавным переходом. Яркость всегда 100 %: иначе на стене подсветку не видно.
 /// Эффекты (bg_start_cf) не используем — они отключают пульт.
 @MainActor
 final class ScreenSync: NSObject, ObservableObject {
@@ -192,8 +192,10 @@ final class ScreenSync: NSObject, ObservableObject {
         let rgb = (Int(r / mx * 255) << 16) | (Int(g / mx * 255) << 8) | Int(b / mx * 255)
         let now = Date()
         // до 8 раз в секунду, только если цвет заметно изменился
-        if colorDistance(rgb, sentRGB) > 12, now.timeIntervalSince(lastColor) >= 0.34 {
-            fastSend("bg_set_rgb", [max(1, rgb), "smooth", 300])
+        if colorDistance(rgb, sentRGB) > 12, now.timeIntervalSince(lastColor) >= 1.05 {
+            // не чаще раза в секунду: это 60 команд в минуту — ровно лимит одного соединения,
+            // переоткрывать его не нужно вовсе, и лампа не перегружается
+            fastSend("bg_set_rgb", [max(1, rgb), "smooth", 900])
             sentRGB = rgb; lastColor = now
         }
     }

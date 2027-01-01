@@ -129,7 +129,8 @@ final class Yeelight: ObservableObject {
                 guard let self, self.listener === conn else { return }
                 let sent = Date()
                 self.probe(conn)
-                try? await Task.sleep(for: .seconds(4))
+                // пока идут цвета экрана, лампа занята и отвечает медленнее — ждём дольше
+                try? await Task.sleep(for: .seconds(ScreenSync.shared.enabled ? 10 : 4))
                 guard !Task.isCancelled, self.listener === conn else { return }
                 if self.lastReply < sent { conn.cancel(); return }
                 try? await Task.sleep(for: .seconds(6))
