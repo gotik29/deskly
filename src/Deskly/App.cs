@@ -13,7 +13,6 @@ public sealed class App : Application
 
     Forms.NotifyIcon? tray;
     MainWindow? main;
-    WidgetWindow? widget;
     static Mutex? single;
 
     [STAThread]
@@ -138,14 +137,14 @@ public sealed class App : Application
             // не включились (лампа не на связи) — сказать, даже если окно закрыто
             if (!ScreenSync.Shared.Enabled && ScreenSync.Shared.Problem is { } p) tray?.ShowBalloonTip(5000, "Цвета экрана", p, Forms.ToolTipIcon.Warning);
         });
-        var widgetItem = new Forms.ToolStripMenuItem("Виджет на рабочем столе", null, (_, _) =>
+        var widgetItem = new Forms.ToolStripMenuItem("Виджеты на рабочем столе", null, (_, _) =>
         {
-            home.Settings.ShowWidget = !home.Settings.ShowWidget; home.Settings.Save(); ApplyWidget();
+            home.Settings.WidgetsHidden = !home.Settings.WidgetsHidden; home.Settings.Save(); WidgetManager.Apply(); home.NotifyUi();
         });
         tray.ContextMenuStrip.Items.Add(screenItem);
         tray.ContextMenuStrip.Items.Add(widgetItem);
         // галочки — что сейчас включено
-        tray.ContextMenuStrip.Opening += (_, _) => { screenItem.Checked = ScreenSync.Shared.Enabled; widgetItem.Checked = home.Settings.ShowWidget; };
+        tray.ContextMenuStrip.Opening += (_, _) => { screenItem.Checked = ScreenSync.Shared.Enabled; widgetItem.Checked = !home.Settings.WidgetsHidden; };
         tray.ContextMenuStrip.Items.Add("Открыть папку с журналом", null, (_, _) =>
         {
             var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Deskly");
@@ -158,7 +157,9 @@ public sealed class App : Application
 
         Trace($"запуск Deskly {Updater.Format(Updater.Current)}");
         DeviceImages.ExtractPersonal();
-        if (home.HasToken) home.Start();
+        // без ключа тоже: лампа на мониторе по сети, заряд, подсветка — работают без Яндекса
+        home.Start();
+        if (home.Settings.RgbMode != "off") Rgb.Shared.Start();
         // вышло обновление — уведомление у часов (один раз на версию), клик открывает окно с плашкой
         string? notified = null;
         Updater.Shared.Changed += () =>
@@ -170,8 +171,9 @@ public sealed class App : Application
         };
         tray.BalloonTipClicked += (_, _) => ShowMain();
         Updater.Shared.StartChecking();
-        ApplyWidget();
-        if (!background || !home.HasToken) ShowMain();
+        WidgetManager.Migrate();
+        WidgetManager.Apply();
+        if (!background || home.NeedsToken) ShowMain();
     }
 
     static System.Drawing.Icon LoadIcon()
@@ -197,18 +199,11 @@ public sealed class App : Application
         main.Activate();
     }
 
-    public void ApplyWidget()
+    /// Открыть окно на странице «Виджеты»
+    public void ShowWidgets()
     {
-        if (Home.Shared.Settings.ShowWidget)
-        {
-            widget ??= new WidgetWindow { ShowActivated = false };   // не забирать фокус у активного окна
-            widget.Show();
-        }
-        else
-        {
-            widget?.Close();
-            widget = null;
-        }
+        ShowMain();
+        main?.Go("widgets");
     }
 
     public static void ReleaseSingleInstance()

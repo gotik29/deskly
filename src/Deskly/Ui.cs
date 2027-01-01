@@ -34,6 +34,9 @@ public static class Ui
 
     static SolidColorBrush B(byte r, byte g, byte b) => new(Color.FromRgb(r, g, b));
 
+    /// Выполнить на потоке интерфейса (события WinRT и звука приходят с фоновых)
+    public static void Post(Action a) => System.Windows.Application.Current?.Dispatcher.InvokeAsync(a);
+
     public static TextBlock Label(string text, double size = 13, FontWeight? weight = null, Brush? color = null) => new()
     {
         Text = text, FontSize = size, FontWeight = weight ?? FontWeights.Normal, Foreground = color ?? Text,

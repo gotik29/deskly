@@ -10,10 +10,10 @@ namespace Deskly;
 
 /// Главное окно — как на Mac: плавающая боковая панель (весь дом, комнаты, настройки)
 /// и плитки устройств во всю ширину. Размер меняется, окно разворачивается на весь экран.
-public sealed class MainWindow : Window
+public sealed partial class MainWindow : Window
 {
     readonly Home home = Home.Shared;
-    string section = "home";           // home | room:<id> | settings
+    string section = Home.Shared.SmartHome ? "home" : "desk";   // home | room:<id> | desk | widgets | settings
     readonly Grid root = new();
     ScrollViewer? body;
     bool pendingRender;
@@ -69,11 +69,13 @@ public sealed class MainWindow : Window
         var offset = body?.VerticalOffset ?? 0;
         root.Children.Clear();
         root.ColumnDefinitions.Clear();
-        if (!home.HasToken) { body = null; root.Children.Add(TokenView()); return; }
+        if (home.NeedsToken) { body = null; root.Children.Add(TokenView()); return; }
+        // Умный дом выключили — его страниц больше нет
+        if (!home.SmartHome && (section == "home" || section.StartsWith("room:"))) section = "desk";
         root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(248) });
         root.ColumnDefinitions.Add(new ColumnDefinition());
         var side = Sidebar(); Grid.SetColumn(side, 0); root.Children.Add(side);
-        body = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = section == "settings" ? SettingsView() : HomeView() };
+        body = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = section switch { "settings" => SettingsView(), "desk" => DeskView(), "widgets" => WidgetsView(), _ => HomeView() } };
         Grid.SetColumn(body, 1); root.Children.Add(body);
         body.ScrollToVerticalOffset(offset);
     }
@@ -96,7 +98,7 @@ public sealed class MainWindow : Window
         return Walk(root);
     }
 
-    void Go(string id)
+    public void Go(string id)
     {
         if (section == id) return;
         section = id;
@@ -122,8 +124,10 @@ public sealed class MainWindow : Window
         names.Children.Add(Ui.Label("свет и рабочее место", 11.5, null, Ui.Secondary));
         brand.Children.Add(names);
         top.Children.Add(brand);
-        top.Children.Add(Item("home", "Весь дом", "\uE80F"));
-        var rooms = home.ByRoom();
+        if (home.SmartHome) top.Children.Add(Item("home", "Весь дом", "\uE80F"));
+        top.Children.Add(Item("desk", "Рабочее место", "\uE7F4"));
+        top.Children.Add(Item("widgets", "Виджеты", "\uE8A9"));
+        var rooms = home.SmartHome ? home.ByRoom() : new();
         if (rooms.Count > 0)
         {
             var cap = Ui.Caps("Комнаты", 10.5); cap.Margin = new Thickness(12, 20, 0, 8);
@@ -136,7 +140,7 @@ public sealed class MainWindow : Window
 
         var bottom = new StackPanel { Margin = new Thickness(10, 0, 10, 14) };
         var chips = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(6, 0, 0, 10) };
-        chips.Children.Add(Status("Облако", home.Info != null && home.Error == null, home.Error ?? "Умный дом Яндекса на связи"));
+        if (home.SmartHome) chips.Children.Add(Status("Облако", home.Info != null && home.Error == null, home.Error ?? "Умный дом Яндекса на связи"));
         if (home.BarDevice != null)
             chips.Children.Add(Status("Сеть", home.Lamp.Reachable, home.Lamp.Reachable ? $"Лампа на монитор на связи · {home.Lamp.Host}" : "Лампа на монитор не отвечает по сети"));
         bottom.Children.Add(chips);
@@ -504,6 +508,11 @@ public sealed class MainWindow : Window
         connect.Margin = new Thickness(36, 4, 0, 0);
         p.Children.Add(connect);
         p.Children.Add(new TextBlock { Text = "Ключ хранится только на этом компьютере и даёт доступ только к Умному дому.", Foreground = Ui.Secondary, FontFamily = Ui.Font, Margin = new Thickness(36, 16, 0, 0), TextWrapping = TextWrapping.Wrap, FontSize = 11.5 });
+        // нет Умного дома Яндекса — приложение работает и без него (лампа по сети, виджеты, подсветка ПК)
+        var skip = Ui.Plain(new TextBlock { Text = "Пропустить — у меня нет Умного дома Яндекса", Foreground = Ui.Coral, FontFamily = Ui.Font, FontSize = 13, FontWeight = FontWeights.SemiBold, TextDecorations = TextDecorations.Underline },
+            () => { section = "desk"; home.SetSmartHome(false); Render(); });
+        skip.Margin = new Thickness(36, 18, 0, 0); skip.HorizontalAlignment = HorizontalAlignment.Left;
+        p.Children.Add(skip);
         return p;
     }
 
@@ -548,7 +557,15 @@ public sealed class MainWindow : Window
             Ui.Row("Версия", Ui.Value(Updater.Format(version))),
             Ui.Row(upText, upRight)));
 
+        // интерфейс: что показывать
+        page.Children.Add(Ui.SectionHeader("\uE771", "Интерфейс"));
+        page.Children.Add(Ui.Group(
+            Ui.Row("Умный дом Яндекса", Ui.Switch(home.SmartHome, v => { home.SetSmartHome(v); WidgetManager.Apply(); Render(); }), "\uE80F", null,
+                "Выключите, если Умного дома нет: останутся рабочее место, виджеты и подсветка.")));
+
         // Яндекс
+        if (home.SmartHome)
+        {
         page.Children.Add(Ui.SectionHeader("\uE77B", "Яндекс"));
         page.Children.Add(Ui.Group(
             Ui.Row("Умный дом", Ui.Value(Devices(home.Info?.Devices.Count ?? 0))),
@@ -558,15 +575,18 @@ public sealed class MainWindow : Window
                 { home.Logout(); Render(); }
             }),
             Ui.Row("Открыть Умный дом в браузере", null, "\uE774", () => Open("https://yandex.ru/quasar/iot"))));
+        }
 
         // виджет
         var widgetIds = s.WidgetDeviceIds;
         var all = home.Controllable.ToList();
         var widgetRows = new List<UIElement>
         {
-            Ui.Row("Виджет на рабочем столе", Ui.Switch(s.ShowWidget, v => { s.ShowWidget = v; s.Save(); App.Current.ApplyWidget(); Render(); })),
-            Expander("widget", "Устройства в виджете", "\uE71D", widgetIds.Count == 0 ? "все" : $"{widgetIds.Count} из {all.Count}"),
+            Ui.Row("Виджеты на рабочем столе", Ui.Switch(!s.WidgetsHidden, v => { s.WidgetsHidden = !v; s.Save(); WidgetManager.Apply(); Render(); })),
+            Ui.Row("Настроить виджеты", null, "\uE8A9", () => Go("widgets")),
         };
+        if (home.SmartHome)
+            widgetRows.Add(Expander("widget", "Устройства в виджете «Умный дом»", "\uE71D", widgetIds.Count == 0 ? "все" : $"{widgetIds.Count} из {all.Count}"));
         if (expanded.Contains("widget"))
             foreach (var d in all)
                 widgetRows.Add(DeviceToggle(d, widgetIds.Count == 0 || widgetIds.Contains(d.Id), on =>
@@ -576,16 +596,17 @@ public sealed class MainWindow : Window
                     if (widgetIds.Count == all.Count) widgetIds.Clear();
                     s.Save(); Render();
                 }));
-        page.Children.Add(Ui.SectionHeader("\uE8A9", "Виджет"));
+        page.Children.Add(Ui.SectionHeader("\uE8A9", "Виджеты"));
         page.Children.Add(Ui.Group(widgetRows.ToArray()));
 
         // цвета
         var colorRows = new List<UIElement>
         {
             Ui.Row("Набор цветов", Ui.Favorites(s.FavoriteColors, _ => FavoriteEditor.Open(this), 24, () => FavoriteEditor.Open(this), 8)),
-            Expander("onecolor", "Лампы для «Один цвет»", "\uE790", s.OneColorIds.Count == 0 ? "все лампы" : $"{s.OneColorIds.Count}"),
         };
-        if (expanded.Contains("onecolor"))
+        if (home.SmartHome)
+            colorRows.Add(Expander("onecolor", "Лампы для «Один цвет»", "\uE790", s.OneColorIds.Count == 0 ? "все лампы" : $"{s.OneColorIds.Count}"));
+        if (home.SmartHome && expanded.Contains("onecolor"))
         {
             var colorLights = home.Lights.Where(l => l.ColorModel != null && !home.IsBar(l)).ToList();
             foreach (var d in colorLights)
@@ -616,12 +637,23 @@ public sealed class MainWindow : Window
                 ScreenSync.Shared.Problem ?? (lamp.Reachable ? "Задняя подсветка лампы на мониторе повторяет цвета экрана." : "Недоступно: лампа на мониторе не на связи по сети (раздел ниже).")),
             Ui.Row("Экран", Ui.Dropdown(ScreenSync.Screens(), ScreenSync.Shared.ScreenId, id => ScreenSync.Shared.SelectScreen(id), 260))));
 
+        var lampRows = new List<UIElement>();
+        if (home.SmartHome)
+            lampRows.Add(Ui.Row("Лампа в Умном доме", Ui.Dropdown(lights.Select(l => (l.Id, l.Name)).ToList(), home.BarDevice?.Id, id => { s.BarDeviceId = id; Save(); })));
+        lampRows.Add(Ui.Row("Связь по сети", Ui.Value(lampState), null, null, lamp.Reachable ? null : "Yeelight Light Bar Pro. В приложении Yeelight включите у лампы «Управление по локальной сети»."));
+        lampRows.Add(Ui.Row("Адрес лампы", ipBox, null, null, "Пусто — найти автоматически. Enter — применить."));
+        lampRows.Add(Ui.Row("Найти лампу", Ui.Pill("Искать", () => { lamp.Rediscover(); Render(); }, false, "\uE721", 30)));
         page.Children.Add(Ui.SectionHeader("\uE781", "Лампа на мониторе"));
+        page.Children.Add(Ui.Group(lampRows.ToArray()));
+
+        // подсветка компьютера
+        var rgb = Rgb.Shared;
+        page.Children.Add(Ui.SectionHeader("\uE790", "Подсветка компьютера"));
         page.Children.Add(Ui.Group(
-            Ui.Row("Лампа", Ui.Dropdown(lights.Select(l => (l.Id, l.Name)).ToList(), home.BarDevice?.Id, id => { s.BarDeviceId = id; Save(); })),
-            Ui.Row("Связь по сети", Ui.Value(lampState), null, null, lamp.Reachable ? null : "Нужна для задней подсветки. В приложении Yeelight включите у лампы «Управление по локальной сети»."),
-            Ui.Row("Адрес лампы", ipBox, null, null, "Пусто — найти автоматически. Enter — применить."),
-            Ui.Row("Найти лампу заново", Ui.Pill("Искать", () => { lamp.Rediscover(); Render(); }, false, "\uE721", 30))));
+            Ui.Row("OpenRGB", Ui.Value(rgb.Connected ? $"На связи · {Devices(rgb.Devices.Count)}" : "Не подключено"), null, null,
+                "Вентиляторы и комплектующие с подсветкой — через бесплатную программу OpenRGB. Запустите её и включите «SDK Server» (порт 6742)."),
+            Ui.Row("Скачать OpenRGB", null, "\uE896", () => Open("https://openrgb.org")),
+            Ui.Row("Подключиться", Ui.Pill("Подключить", () => { rgb.Reconnect(); Render(); }, false, "\uE72C", 30))));
 
         // компьютер
         page.Children.Add(Ui.SectionHeader("\uE7F4", "Компьютер"));

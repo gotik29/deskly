@@ -89,7 +89,22 @@ public static class Palette
 public sealed class Settings
 {
     public string? Token { get; set; }
-    public bool ShowWidget { get; set; } = true;
+    public bool ShowWidget { get; set; } = true;          // до 1.2: один виджет «Умный дом»
+    /// Пропустили подключение Яндекса — у человека нет Умного дома, приложение работает без него
+    public bool SkipYandex { get; set; }
+    /// Виджеты на рабочем столе (с 1.2 — несколько, разных видов)
+    public List<WidgetConfig> Widgets { get; set; } = new();
+    public bool WidgetsMigrated { get; set; }
+    public bool WidgetsHidden { get; set; }
+    public bool SnapToGrid { get; set; } = true;
+    public int GridSize { get; set; } = 20;
+    /// Подсветка компьютера через OpenRGB
+    /// none — Deskly не трогает подсветку (эффекты OpenRGB остаются); off | color | lamp | screen
+    public string RgbMode { get; set; } = "none";
+    public int RgbColor { get; set; } = 0x8B5CF6;
+    public int RgbBrightness { get; set; } = 100;
+    public string RgbHost { get; set; } = "127.0.0.1";
+    public int RgbPort { get; set; } = 6742;
     public double WidgetLeft { get; set; } = double.NaN;
     public double WidgetTop { get; set; } = double.NaN;
     public List<string> WidgetDeviceIds { get; set; } = new();
@@ -115,7 +130,7 @@ public sealed class Settings
     public static Settings Load()
     {
         if (!File.Exists(FilePath)) return new();
-        try { return JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath)) ?? new(); }
+        try { return JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath), Json) ?? new(); }
         catch
         {
             // файл испорчен — сохраняем копию, чтобы не затереть его совсем
@@ -125,6 +140,13 @@ public sealed class Settings
     }
 
     readonly object saveLock = new();
+
+    /// NaN (место виджета ещё не выбрано) обычный JSON не умеет — без этого настройки вообще не сохранялись
+    static readonly JsonSerializerOptions Json = new()
+    {
+        WriteIndented = true,
+        NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.AllowNamedFloatingPointLiterals,
+    };
 
     /// Запись целиком во временный файл и подмена — при сбое старые настройки не теряются.
     /// Зовут и из потока интерфейса, и из фонового потока лампы — поэтому под замком.
@@ -136,7 +158,7 @@ public sealed class Settings
             {
                 Directory.CreateDirectory(Dir);
                 var tmp = FilePath + ".tmp";
-                File.WriteAllText(tmp, JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true }));
+                File.WriteAllText(tmp, JsonSerializer.Serialize(this, Json));
                 File.Move(tmp, FilePath, true);
             }
             catch { /* диск недоступен — настройки просто не сохранятся */ }
@@ -258,3 +280,24 @@ public sealed class YandexApi
     }
 }
 
+
+/// Один виджет на рабочем столе
+public sealed class WidgetConfig
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N")[..8];
+    /// home | clock | battery | music | rgb
+    public string Kind { get; set; } = "clock";
+    public double Left { get; set; } = double.NaN;
+    public double Top { get; set; } = double.NaN;
+    /// Непрозрачность фона, 0…1
+    public double Opacity { get; set; } = 0.8;
+    /// dark | light | clear
+    public string Theme { get; set; } = "dark";
+    /// Цвет акцента и свечения: −1 — взять из обоев
+    public int Accent { get; set; } = -1;
+    public bool Glow { get; set; } = true;
+    public double Scale { get; set; } = 1.0;
+    /// Вид внутри виджета (у часов — цифры, строгие, стрелки; у музыки — полный, только диаграмма)
+    public int Style { get; set; }
+    public bool Seconds { get; set; }
+}

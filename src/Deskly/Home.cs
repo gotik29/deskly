@@ -38,6 +38,19 @@ public sealed class Home
     public void SettingsChanged() { Settings.Save(); Notify(); }
 
     public bool HasToken => !string.IsNullOrWhiteSpace(Settings.Token);
+    /// Умный дом Яндекса включён в интерфейсе (его можно выключить в настройках или пропустить при первом запуске)
+    public bool SmartHome => !Settings.SkipYandex;
+    /// Показать экран подключения ключа
+    public bool NeedsToken => SmartHome && !HasToken;
+
+    /// Включить или выключить Умный дом Яндекса в интерфейсе
+    public void SetSmartHome(bool on)
+    {
+        Settings.SkipYandex = !on; Settings.Save();
+        if (on && HasToken) { timer.Start(); _ = Refresh(); } else if (!on) timer.Stop();
+        WidgetManager.RefreshAll();
+        Notify();
+    }
     YandexApi? Api => HasToken ? new YandexApi(Settings.Token!) : null;
 
     public void Start()
@@ -56,7 +69,7 @@ public sealed class Home
 
     public async Task Refresh()
     {
-        if (Api is not { } api || refreshing) return;
+        if (!SmartHome || Api is not { } api || refreshing) return;
         // «загружаю» показываем, только пока данных нет — иначе лишняя перерисовка каждые 20 с
         refreshing = true; Loading = true; if (Info == null || manual) Notify();
         var before = YandexApi.LastRaw;

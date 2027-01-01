@@ -2,7 +2,8 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net8.0-windows</TargetFramework>
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
     <Nullable>enable</Nullable>
@@ -11,13 +12,18 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AssemblyName>Deskly</AssemblyName>
     <RootNamespace>Deskly</RootNamespace>
-    <Version>1.1.0</Version>
+    <Version>1.2.0</Version>
     <Product>Deskly</Product>
     <Company>gotik29</Company>
     <Description>Deskly — хаб для света: Умный дом Яндекса и лампы Yeelight</Description>
     <!-- собирается и на Mac/Linux (в GitHub Actions — на Windows) -->
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
   </PropertyGroup>
+
+  <!-- захват звука для диаграммы музыки (WASAPI loopback) -->
+  <ItemGroup>
+    <PackageReference Include="NAudio.Wasapi" Version="2.2.1" />
+  </ItemGroup>
 
   <ItemGroup>
     <Resource Include="app.ico" />

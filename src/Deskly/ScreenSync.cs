@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Windows.Media;
 using Forms = System.Windows.Forms;
 
 namespace Deskly;
@@ -45,6 +46,26 @@ public sealed class ScreenSync
 
     public void Toggle() { if (Enabled) Stop(); else Start(); }
 
+    /// Каждый снимок экрана (сглаженный цвет) — для подсветки компьютера; приходит с фонового потока
+    public event Action<Color>? Sampled;
+    bool rgbWants;
+
+    /// Подсветке компьютера нужны цвета экрана — снимаем экран, даже если лампе они не нужны
+    public void WantSamples(bool want) { rgbWants = want; EnsureLoop(); }
+
+    /// Снимаем экран, пока цвета нужны лампе или подсветке компьютера
+    void EnsureLoop()
+    {
+        var need = Enabled || rgbWants;
+        if (need && run == null)
+        {
+            run = new CancellationTokenSource();
+            var ct = run.Token;
+            _ = Task.Run(() => Loop(ct));
+        }
+        else if (!need && run != null) { run.Cancel(); run = null; }
+    }
+
     public void Start()
     {
         if (Enabled) return;
@@ -64,9 +85,7 @@ public sealed class ScreenSync
         // на подсветке цвета экрана всегда на полной яркости
         if (Lamp.BgBright != 100) Lamp.SetBackBright(100);
         sentRgb = -1;
-        run = new CancellationTokenSource();
-        var ct = run.Token;
-        _ = Task.Run(() => Loop(ct));
+        EnsureLoop();
         Home.Shared.NotifyUi();
     }
 
@@ -78,7 +97,7 @@ public sealed class ScreenSync
         lock (gate) { Enabled = false; }
         Lamp.ScreenSyncActive = false;
         App.Trace($"экран: выключаю (пульт: {byRemote}), отправлено цветов {sentCount}");
-        run?.Cancel(); run = null;
+        EnsureLoop();
         if (!byRemote && saved is { } s && Lamp.Reachable)
             Lamp.ApplyBack(s.On, s.Bright, s.ColorMode ? s.Rgb : null, s.ColorMode ? null : s.Ct);
         saved = null;
@@ -100,7 +119,7 @@ public sealed class ScreenSync
         {
             App.Trace("экран: " + e.Message);
             Problem = "Не получается снять экран — перезапустите Deskly";
-            System.Windows.Application.Current?.Dispatcher.InvokeAsync(() => Stop());
+            System.Windows.Application.Current?.Dispatcher.InvokeAsync(() => { rgbWants = false; Stop(); run = null; });
             return;
         }
         using var _g = grabber;
@@ -125,21 +144,22 @@ public sealed class ScreenSync
             }
             // ~3 снимка в секунду хватает (лампе цвет уходит не чаще раза в 1,3 с); лампа пропала
             // или экран не снимается — реже, чтобы не тратить процессор впустую
-            var pause = !Lamp.Reachable || grabFails > 0 ? 1500 : 330;
+            var pause = grabFails > 0 ? 1500 : rgbWants ? 200 : !Lamp.Reachable ? 1500 : 330;
             try { await Task.Delay(pause, ct); } catch { return; }
         }
     }
 
     void Frame((double R, double G, double B) c)
     {
-        if (!Enabled) return;
-        if (!Lamp.Reachable) { if (sentCount > 0 && Problem == null) { Problem = "Лампа пропала из сети — жду, пока вернётся"; Home.Shared.NotifyUi(); } return; }
         // сглаживание: цвет меняется плавно, но успевает за сменой сцены
         const double k = 0.45;
         r += (c.R - r) * k; g += (c.G - g) * k; b += (c.B - b) * k;
         // цвет — на полную насыщенность по самому яркому каналу
         var mx = Math.Max(Math.Max(r, g), Math.Max(b, 0.001));
         var rgb = ((int)(r / mx * 255) << 16) | ((int)(g / mx * 255) << 8) | (int)(b / mx * 255);
+        Sampled?.Invoke(Palette.FromRgb(rgb));
+        if (!Enabled) return;
+        if (!Lamp.Reachable) { if (sentCount > 0 && Problem == null) { Problem = "Лампа пропала из сети — жду, пока вернётся"; Home.Shared.NotifyUi(); } return; }
         var now = DateTime.Now;
         // раз в 1,3 с: запас под лимит лампы (60 команд в минуту) для команд пользователя
         if (Distance(rgb, sentRgb) > 12 && (now - lastSent).TotalSeconds >= 1.3)
