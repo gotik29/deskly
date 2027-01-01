@@ -185,6 +185,7 @@ public sealed class LightPanel : PanelWindow
             var st = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
             st.Children.Add(Ui.Label("Цвета экрана", 14, FontWeights.SemiBold));
             st.Children.Add(ScreenSync.Shared.Problem is { } prob ? Ui.Wrap(prob, 11.5, Ui.Warning)
+                : LanPresence.Shared.RemoteText is { } rt ? Ui.Wrap(rt, 11.5, Ui.Violet)
                 : Ui.Label(ScreenSync.Screens().FirstOrDefault(x => x.Id == ScreenSync.Shared.ScreenId).Title ?? "", 11.5, null, Ui.Secondary));
             screen.Children.Add(st);
             body.Children.Add(screen);

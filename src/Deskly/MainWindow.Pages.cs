@@ -218,7 +218,9 @@ public sealed partial class MainWindow
         var sw = Ui.Switch(ScreenSync.Shared.Enabled, _ => ScreenSync.Shared.Toggle()); DockPanel.SetDock(sw, Dock.Right); screen.Children.Add(sw);
         var st = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         st.Children.Add(Ui.Label("Цвета экрана", 14, FontWeights.SemiBold));
-        st.Children.Add(ScreenSync.Shared.Problem is { } prob ? Ui.Wrap(prob, 11.5, Ui.Warning) : Ui.Label("Подсветка повторяет экран", 11.5, null, Ui.Secondary));
+        st.Children.Add(ScreenSync.Shared.Problem is { } prob ? Ui.Wrap(prob, 11.5, Ui.Warning)
+            : LanPresence.Shared.RemoteText is { } rt ? Ui.Wrap(rt + ". Включите здесь — там остановится.", 11.5, Ui.Violet)
+            : Ui.Label("Подсветка повторяет экран", 11.5, null, Ui.Secondary));
         screen.Children.Add(st);
         back.Children.Add(screen);
         var shown = lamp.BgOn && !ScreenSync.Shared.Enabled;

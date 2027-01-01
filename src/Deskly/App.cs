@@ -159,6 +159,7 @@ public sealed class App : Application
         DeviceImages.ExtractPersonal();
         // без ключа тоже: лампа на мониторе по сети, заряд, подсветка — работают без Яндекса
         home.Start();
+        LanPresence.Shared.Start();   // Deskly на других компьютерах: кто шлёт на лампу цвета экрана
         if (home.Settings.RgbMode != "off") Rgb.Shared.Start();
         // вышло обновление — уведомление у часов (один раз на версию), клик открывает окно с плашкой
         string? notified = null;

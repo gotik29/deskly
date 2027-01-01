@@ -86,6 +86,7 @@ public sealed class ScreenSync
         if (Lamp.BgBright != 100) Lamp.SetBackBright(100);
         sentRgb = -1;
         EnsureLoop();
+        LanPresence.Shared.ScreenChanged(true);   // сказать Deskly на других компьютерах — пусть уступят лампу
         Home.Shared.NotifyUi();
     }
 
@@ -98,6 +99,7 @@ public sealed class ScreenSync
         Lamp.ScreenSyncActive = false;
         App.Trace($"экран: выключаю (пульт: {byRemote}), отправлено цветов {sentCount}");
         EnsureLoop();
+        LanPresence.Shared.ScreenChanged(false);
         if (!byRemote && saved is { } s && Lamp.Reachable)
             Lamp.ApplyBack(s.On, s.Bright, s.ColorMode ? s.Rgb : null, s.ColorMode ? null : s.Ct);
         saved = null;

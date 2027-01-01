@@ -55,6 +55,15 @@ public sealed class HomeWidget : DesktopWidget
         return p;
     }
 
+    /// Панель устройства без главного окна — по центру экрана
+    static void OpenPanel(Device d)
+    {
+        PanelWindow w = d.IsAC ? new ACPanel(d) : new LightPanel(d);
+        w.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        w.Show();
+        w.Activate();
+    }
+
     UIElement Ring(Device d)
     {
         var live = home.BarLive(d);
@@ -93,8 +102,23 @@ public sealed class HomeWidget : DesktopWidget
         }
         else grid.Children.Add(Ui.Icon(d.Glyph, 20, on ? Fore : Dim));
         var button = Ui.Plain(grid, () => _ = home.Toggle(d, !on), on ? "Выключить" : "Включить");
+        // «•••» на кольце, как на Mac: панель лампы или кондиционера прямо с рабочего стола
+        var ringBox = new Grid { Width = size + 8, Height = size, HorizontalAlignment = HorizontalAlignment.Center };
+        ringBox.Children.Add(button);
+        if (d.IsLight || d.IsAC)
+        {
+            var dots = new Border
+            {
+                Width = 24, Height = 14, CornerRadius = new CornerRadius(7), Background = new SolidColorBrush(Color.FromArgb(0xE6, 0x1C, 0x1C, 0x20)),
+                BorderBrush = Track, BorderThickness = new Thickness(1),
+                Child = new TextBlock { Text = "•••", FontSize = 8, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, -2, 0, 0) },
+            };
+            var more = Ui.Plain(dots, () => OpenPanel(d), "Настроить");
+            more.HorizontalAlignment = HorizontalAlignment.Right; more.VerticalAlignment = VerticalAlignment.Top; more.Margin = new Thickness(0, 2, -4, 0);
+            ringBox.Children.Add(more);
+        }
         var col = new StackPanel { Width = 82, Margin = new Thickness(0, 0, 0, 10) };
-        col.Children.Add(button);
+        col.Children.Add(ringBox);
         var l1 = Text(label, 13, FontWeights.SemiBold); l1.HorizontalAlignment = HorizontalAlignment.Center; l1.Margin = new Thickness(0, 6, 0, 0);
         var l2 = Text(d.Name, 11, null, Dim); l2.HorizontalAlignment = HorizontalAlignment.Center; l2.MaxWidth = 78;
         col.Children.Add(l1); col.Children.Add(l2);
