@@ -1,49 +1,78 @@
 using System.IO;
+using System.Net.Http;
 using System.Windows.Media.Imaging;
 
 namespace Deskly;
 
-/// Картинки устройств, как на Mac. Своя (лампа на монитор) — внутри программы.
-/// Остальные — картинки Яндекса, только для личного пользования: в открытый выпуск не входят,
-/// программа берёт их из папки %APPDATA%\Deskly\DeviceImages (device-bulb.png, device-lamp.png…), если они там есть.
+/// Картинки устройств — как в приложении Яндекса, для любых устройств Умного дома.
+/// Яндекс отдаёт их по типу устройства со своего сервера картинок (40×40, на белом фоне —
+/// поэтому на плитке они в белом кружке). Программа скачивает их сама и хранит в
+/// %LOCALAPPDATA%\Deskly\icons; в выпуск программы они не входят.
+/// Нет картинки для точного типа — берём общий (light.lamp → light), нет и его — «другое».
+/// Лампа на монитор — своя картинка, встроенная в программу.
 public static class DeviceImages
 {
-    public static string Folder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Deskly", "DeviceImages");
+    static string Folder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Deskly", "icons");
     static readonly Dictionary<string, BitmapImage?> cache = new();
+    static readonly HashSet<string> loading = new();
+    static readonly HttpClient Http = CreateHttp();
+    static BitmapImage? lightbar;
 
-    /// Сколько картинок лежит в папке
-    public static int Count => Directory.Exists(Folder) ? Directory.GetFiles(Folder, "device-*.png").Length : 0;
-
-    public static void Reload() => cache.Clear();
-
-    /// Имя картинки — как на Mac (Shared/HomeStyle.swift, imageName)
-    public static string? Name(Device d, bool isBar)
+    static HttpClient CreateHttp()
     {
-        var n = d.Name.ToLowerInvariant();
-        if (d.IsLight)
+        var h = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+        h.DefaultRequestHeaders.UserAgent.ParseAdd("Deskly-Windows");
+        return h;
+    }
+
+    /// Картинка или null (пока качается — null, после загрузки окна перерисуются сами)
+    public static BitmapImage? Get(Device d, bool isBar)
+    {
+        if (isBar)
         {
-            if (isBar) return "device-lightbar";
-            if (n.Contains("лампа") || n.Contains("ночник") || d.Type.EndsWith(".lamp")) return "device-lamp";
-            return "device-bulb";
+            try { lightbar ??= Frozen(new BitmapImage(new Uri("pack://application:,,,/device-lightbar.png"))); } catch { }
+            return lightbar;
         }
-        var t = d.Type;
-        if (t.StartsWith("devices.types.thermostat.ac")) return "device-ac";
-        if (t.StartsWith("devices.types.socket")) return "device-socket";
-        if (t.StartsWith("devices.types.media_device.tv")) return "device-tv";
-        if (t.StartsWith("devices.types.hub")) return "device-hub";
-        if (t.StartsWith("devices.types.smart_speaker")) return "device-station";
-        if (t.StartsWith("devices.types.remote") || t.StartsWith("devices.types.media_device")) return "device-remote";
+        var type = d.Type;
+        if (string.IsNullOrEmpty(type)) return null;
+        if (cache.TryGetValue(type, out var img)) return img;
+        if (loading.Add(type)) _ = Load(type);
         return null;
     }
 
-    public static BitmapImage? Get(Device d, bool isBar)
+    static BitmapImage Frozen(BitmapImage b) { b.Freeze(); return b; }
+
+    static IEnumerable<string> Candidates(string type)
     {
-        if (Name(d, isBar) is not { } name) return null;
-        if (cache.TryGetValue(name, out var img)) return img;
-        img = null;
+        // devices.types.light.lamp → devices.types.light.lamp, devices.types.light
+        var t = type;
+        while (t.Count(ch => ch == '.') >= 2)
+        {
+            yield return t;
+            t = t[..t.LastIndexOf('.')];
+        }
+        yield return "devices.types.other";
+    }
+
+    static async Task Load(string type)
+    {
+        BitmapImage? img = null;
         try
         {
-            var file = Path.Combine(Folder, name + ".png");
+            Directory.CreateDirectory(Folder);
+            var file = Path.Combine(Folder, type + ".jpg");
+            if (!File.Exists(file) || new FileInfo(file).Length == 0)
+            {
+                foreach (var t in Candidates(type))
+                {
+                    using var resp = await Http.GetAsync($"https://avatars.mds.yandex.net/get-iot/icons-devices-{t}.svg/orig");
+                    if (!resp.IsSuccessStatusCode || resp.Content.Headers.ContentType?.MediaType?.StartsWith("image/") != true) continue;
+                    var bytes = await resp.Content.ReadAsByteArrayAsync();
+                    if (bytes.Length < 100) continue;
+                    await File.WriteAllBytesAsync(file, bytes);
+                    break;
+                }
+            }
             if (File.Exists(file))
             {
                 img = new BitmapImage();
@@ -53,14 +82,13 @@ public static class DeviceImages
                 img.EndInit();
                 img.Freeze();
             }
-            else if (name == "device-lightbar")
-            {
-                img = new BitmapImage(new Uri("pack://application:,,,/device-lightbar.png"));
-                img.Freeze();
-            }
         }
-        catch { img = null; }
-        cache[name] = img;
-        return img;
+        catch (Exception e) { App.Trace($"картинка {type}: {e.Message}"); }
+        await System.Windows.Application.Current.Dispatcher.InvokeAsync(() =>
+        {
+            cache[type] = img;
+            loading.Remove(type);
+            if (img != null) Home.Shared.NotifyUi();
+        });
     }
 }
