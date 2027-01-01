@@ -51,7 +51,7 @@ public sealed class App : Application
         {
             var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Deskly");
             Directory.CreateDirectory(dir);
-            MainWindow.Open(dir);
+            Deskly.MainWindow.Open(dir);
         });
         tray.ContextMenuStrip.Items.Add(new Forms.ToolStripSeparator());
         tray.ContextMenuStrip.Items.Add("Выход", null, (_, _) => Quit());
