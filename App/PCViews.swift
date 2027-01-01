@@ -21,7 +21,8 @@ struct PCTile: View {
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 10).frame(height: 62)
-            .background(TileBackground(isOn: isOn))
+            // рамка нейтральная: коралловая выглядела как выбранный пункт меню
+            .background(TileBackground(isOn: isOn, glow: .white.opacity(0.7)))
             .scaleEffect(hover ? 1.02 : 1)
             .animation(.spring(duration: 0.2), value: hover)
             .animation(.spring(duration: 0.25), value: pc.status)

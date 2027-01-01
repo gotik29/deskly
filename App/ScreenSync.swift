@@ -55,6 +55,7 @@ final class ScreenSync: NSObject, ObservableObject {
         guard !enabled, !wanted else { return }
         wanted = true
         problem = nil
+        failures = 0; fastRetryAt = .distantPast   // после прошлого раза не ждём зря
         startTask = Task {
             do {
                 try await startCapture()

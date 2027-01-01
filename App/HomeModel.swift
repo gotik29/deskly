@@ -67,7 +67,8 @@ final class HomeModel: ObservableObject {
         // лампа на монитор: обе части читаем напрямую — так виджет видит и нажатия пульта
         // (если постоянное соединение живо, оно и так сверяется с лампой раз в 10 с — лишнее не открываем:
         // лампа пускает всего 2–3 клиента)
-        if info?.devices.contains(where: \.isMonitorBar) == true, !Yeelight.shared.isListening { await Yeelight.shared.refresh() }
+        // отдельное соединение здесь больше не открываем: пока постоянное переподключается,
+        // лишние соединения как раз и «забивали» лампу (она пускает 2–3 клиента)
     }
 
     func saveToken(_ token: String) async -> Bool {

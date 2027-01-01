@@ -210,13 +210,11 @@ struct FavoriteRow: View {
             HStack(spacing: 9) {
                 ForEach(favs.indices.filter { !whitesOnly || favs[$0].kelvin != nil }, id: \.self) { i in
                     let f = favs[i]
-                    let usable = true
                     Button { pick(f) } label: {
                         ColorDot(color: f.color, selected: f == current, outlined: f.kelvin != nil)
                     }
                     .buttonStyle(.plain)
-                    .disabled(!usable).opacity(usable ? 1 : 0.2)
-                    .help(usable ? "\(f.name) · правый клик — сохранить сюда текущий цвет" : "Эта лампа спереди светит только белым")
+                    .help("\(f.name) · правый клик — сохранить сюда текущий цвет")
                     .contextMenu {
                         if let c = current {
                             Button("Сохранить сюда текущий цвет") { set(i, c) }

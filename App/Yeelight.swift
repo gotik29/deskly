@@ -43,16 +43,24 @@ final class Yeelight: ObservableObject {
 
     private static let propKeys = ["bg_power", "bg_bright", "bg_rgb", "bg_ct", "bg_lmode", "main_power", "bg_flowing", "bright"]
 
+    /// Лампа ответила по делу — связь живая, паузу переподключения сбрасываем
+    private func gotReply() {
+        lastReply = .now
+        retryDelay = 1
+    }
+
+    /// Присваиваем только изменившееся: каждое присваивание @Published перерисовывает все окна
     private func apply(_ r: [String]) {
-            mainBright = Int(r[7]) ?? mainBright
-            mainOn = r[5] == "on"
-            bgFlowing = r[6] == "1"
-            bgOn = r[0] == "on"
-            bgBright = Int(r[1]) ?? bgBright
-            bgRGB = Int(r[2]) ?? bgRGB
-            bgCT = Int(r[3]) ?? bgCT
-            bgColorMode = r[4] != "2"
-            reachable = true
+        func set<T: Equatable>(_ kp: ReferenceWritableKeyPath<Yeelight, T>, _ v: T) { if self[keyPath: kp] != v { self[keyPath: kp] = v } }
+        set(\.mainBright, Int(r[7]) ?? mainBright)
+        set(\.mainOn, r[5] == "on")
+        set(\.bgFlowing, r[6] == "1")
+        set(\.bgOn, r[0] == "on")
+        set(\.bgBright, Int(r[1]) ?? bgBright)
+        set(\.bgRGB, Int(r[2]) ?? bgRGB)
+        set(\.bgCT, Int(r[3]) ?? bgCT)
+        set(\.bgColorMode, r[4] != "2")
+        set(\.reachable, Optional(true))
     }
 
     @Published private(set) var mainBright = 100
@@ -76,6 +84,7 @@ final class Yeelight: ObservableObject {
 
     /// Одно постоянное соединение: лампа присылает по нему {"method":"props",...} при любом изменении
     func startListening() {
+        retryTask?.cancel()   // отложенный повтор не должен потом оборвать новое соединение
         listener?.cancel()
         connectTask?.cancel()
         connectTask = Task {
@@ -99,7 +108,9 @@ final class Yeelight: ObservableObject {
                 switch st {
                 case .ready:
                     Task { @MainActor in
-                        if self?.listener === conn { self?.retryDelay = 1; self?.startHeartbeat(conn) }
+                        // паузу между переподключениями сбрасываем только по настоящему ответу лампы
+                        // (gotReply), а не по принятому TCP: «повисшая» лампа принимает, но молчит
+                        if self?.listener === conn { self?.startHeartbeat(conn) }
                     }
                 case .failed, .cancelled:
                     Task { @MainActor in if self?.listener === conn { self?.retryListening() } }
@@ -215,7 +226,7 @@ final class Yeelight: ObservableObject {
             if let id = obj["id"] as? Int, let external = bgChecks.removeValue(forKey: id),
                let r = obj["result"] as? [String], let v = r.first {
                 // настоящее состояние задней части (см. ниже, почему переспрашиваем)
-                lastReply = .now
+                gotReply()
                 let on = v == "on", changed = on != bgOn
                 bgOn = on
                 saveShared()
@@ -227,7 +238,7 @@ final class Yeelight: ObservableObject {
             if let id = obj["id"] as? Int, id >= 9000 {
                 // живой ответ — только настоящий результат, а не ошибка
                 guard obj["result"] != nil else { continue }
-                lastReply = .now
+                gotReply()
                 if let r = obj["result"] as? [String], r.count >= 8 {
                     let before = SharedStore.barState
                     apply(r); saveShared()
@@ -236,7 +247,7 @@ final class Yeelight: ObservableObject {
                 continue
             }
             guard obj["method"] as? String == "props", let p = obj["params"] as? [String: Any] else { continue }
-            lastReply = .now
+            gotReply()
             let external = Date() > ownUntil
             func int(_ k: String) -> Int? { (p[k] as? Int) ?? (p[k] as? String).flatMap(Int.init) }
             if let v = p["main_power"] as? String { mainOn = v == "on" }

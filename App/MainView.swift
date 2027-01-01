@@ -134,7 +134,7 @@ struct MainView: View {
         case .widgetDevices:
             WidgetDevicesView { section = .settings }.frame(maxWidth: 760).frame(maxWidth: .infinity)
         case .pcGroup:
-            WidgetDevicesView(mode: .pc) { section = .computer }.frame(maxWidth: 760).frame(maxWidth: .infinity)
+            WidgetDevicesView(mode: .pc) { section = .settings }.frame(maxWidth: 760).frame(maxWidth: .infinity)
         default:
             scroller {
                 VStack(alignment: .leading, spacing: 26) {

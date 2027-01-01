@@ -16,7 +16,8 @@ enum SharedStore {
     /// Общие настройки приложения и виджета. Во время отрисовки превью (--render-widget) они
     /// только читаются: переключатели и поля при отрисовке «записывали» значения и стирали
     /// настоящие настройки (любимые цвета, «Вместе с ПК»).
-    static var defaults: UserDefaults { GuardedDefaults(suiteName: groupID) ?? .standard }
+    /// Один экземпляр на всё приложение (раньше создавался на каждое чтение — сотни за перерисовку)
+    static let defaults: UserDefaults = GuardedDefaults(suiteName: groupID) ?? .standard
 
     private enum Key {
         static let token = "oauthToken"

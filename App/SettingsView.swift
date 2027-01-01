@@ -35,7 +35,7 @@ struct SettingsView: View {
                                 Text("Проверяем…").font(.system(size: 13, weight: .medium))
                             case .updating:
                                 ProgressView().controlSize(.small)
-                                Text("Устанавливаем… приложение перезапустится").font(.system(size: 13, weight: .medium))
+                                Text("Устанавливаю — приложение перезапустится").font(.system(size: 13, weight: .medium))
                             default:
                                 if updater.available {
                                     Image(systemName: "sparkles").foregroundStyle(HomeStyle.coral)
@@ -78,7 +78,7 @@ struct SettingsView: View {
                     }
 
                     section("Яндекс", "person.crop.circle.fill") {
-                        row("Умный дом", value: model.info.map { "\($0.devices.count) устройств" } ?? "—")
+                        row("Умный дом", value: model.info.map { let n = $0.devices.count; return "\(n) " + (n % 10 == 1 && n % 100 != 11 ? "устройство" : (2...4).contains(n % 10) && !(12...14).contains(n % 100) ? "устройства" : "устройств") } ?? "—")
                         divider
                         button("Сменить ключ Яндекса", symbol: "key.fill", action: openToken)
                         divider
@@ -131,8 +131,13 @@ struct SettingsView: View {
 
     private func section<C: View>(_ title: String, _ symbol: String, @ViewBuilder _ content: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Label(title.uppercased(), systemImage: symbol).font(HomeStyle.caps(11)).tracking(1.4)
-                .foregroundStyle(HomeStyle.text.opacity(0.6))
+            HStack(spacing: 7) {
+                // значок фиксированной ширины — заголовки разделов начинаются ровно
+                Image(systemName: symbol).frame(width: 16)
+                Text(title.uppercased()).tracking(1.4)
+            }
+            .font(HomeStyle.caps(11))
+            .foregroundStyle(HomeStyle.text.opacity(0.6))
             VStack(alignment: .leading, spacing: 0) { content() }
                 .background(TileBackground(isOn: false, radius: 16))
         }
@@ -205,8 +210,8 @@ struct TokenSetupView: View {
                     .frame(width: 52, height: 52)
                     .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(HomeStyle.coral))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Подключите Умный дом").font(.system(size: 20, weight: .bold)).foregroundStyle(HomeStyle.text)
-                    Text("Яндекса — займёт минуту").font(.system(size: 13)).foregroundStyle(.secondary)
+                    Text("Подключите Умный дом Яндекса").font(.system(size: 20, weight: .bold)).foregroundStyle(HomeStyle.text)
+                    Text("Это займёт минуту").font(.system(size: 13)).foregroundStyle(.secondary)
                 }
             }
 
@@ -307,12 +312,13 @@ struct PCSettings: View {
         }
     }
 
+    /// Пробелы по краям убираем при сохранении, а не на каждое нажатие — иначе не набрать «Домашний ПК»
     private func field(_ title: String, _ placeholder: String, _ key: WritableKeyPath<PCConfig, String>) -> some View {
         HStack {
             Text(title).font(.system(size: 13, weight: .medium)).foregroundStyle(HomeStyle.text)
                 .frame(width: 170, alignment: .leading)
             TextField(placeholder, text: Binding(get: { cfg[keyPath: key] },
-                                                 set: { cfg[keyPath: key] = $0.trimmingCharacters(in: .whitespaces); save() }))
+                                                 set: { cfg[keyPath: key] = $0; save() }))
                 .textFieldStyle(.roundedBorder).controlSize(.small)
         }
         .padding(.horizontal, 11).frame(height: 38)
@@ -327,6 +333,7 @@ struct PCSettings: View {
             try? await Task.sleep(for: .milliseconds(600))
             guard !Task.isCancelled else { return }
             var c = cfg
+            for kp in [\PCConfig.name, \PCConfig.mac, \PCConfig.ip, \PCConfig.ddnsHost, \PCConfig.vpnName] { c[keyPath: kp] = c[keyPath: kp].trimmingCharacters(in: .whitespaces) }
             // роутер мог запомниться в фоне, пока открыты настройки — не затираем его
             c.homeRouterMAC = SharedStore.pcConfig.homeRouterMAC
             SharedStore.pcConfig = c

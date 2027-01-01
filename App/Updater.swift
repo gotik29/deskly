@@ -87,13 +87,15 @@ final class Updater: ObservableObject {
         p.environment = env
         // обновляемся только с веток выпусков; nohup — build.sh закрывает само приложение, сборка должна доработать
         let script = """
+        exec > \(Self.quote(log)) 2>&1
         cd \(Self.quote(src)) || exit 1
         branch=$(git rev-parse --abbrev-ref HEAD)
         case "$branch" in macos|tests) ;; *) echo "ветка $branch — не ветка выпусков"; exit 2;; esac
         perl -e 'alarm 120; exec @ARGV' git pull --ff-only || exit 3
-        nohup perl -e 'alarm 900; exec @ARGV' ./scripts/build.sh --relaunch > \(Self.quote(log)) 2>&1
+        nohup perl -e 'alarm 900; exec @ARGV' ./scripts/build.sh --relaunch
         """
         p.arguments = ["-c", script]
+        // весь вывод скрипта (и ошибки git) идёт в журнал обновления — см. exec в начале скрипта
         p.standardOutput = FileHandle(forWritingAtPath: "/dev/null")
         p.terminationHandler = { proc in
             Task { @MainActor in

@@ -60,7 +60,7 @@ extension DeviceTile {
         t.bar = BarRing(front: front, back: back, backColor: color)
         t.isOn = frontOn || backOn
         func pct(_ on: Bool, _ v: Double) -> String { on ? "\(max(1, Int((v * 100).rounded())))" : "0" }
-        t.status = t.isOn ? "\(pct(frontOn, front)) | \(pct(backOn, back))%" : "Выкл"
+        t.status = t.isOn ? "\(pct(frontOn, front)) · \(pct(backOn, back))%" : "Выкл"
         return t
     }
 }

@@ -434,7 +434,6 @@ struct DeviceTileButton: View {
         .scaleEffect(hover ? 1.015 : 1)
         .animation(.spring(duration: 0.25), value: on)
         .animation(.spring(duration: 0.2), value: hover)
-        .saturation(device.isOnline ? 1 : 0)
         .opacity(device.isOnline ? 1 : 0.6)
         .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .onHover { hover = $0 }
@@ -478,18 +477,10 @@ struct DeviceTileButton: View {
             }
             .frame(height: 8)
             .frame(maxHeight: .infinity)
-            .contentShape(Rectangle())
-            .highPriorityGesture(DragGesture(minimumDistance: 0)
-                .onChanged { v in dragLevel = snapLevel(v.location.x / g.size.width * 100) }
-                .onEnded { _ in
-                    if let l = dragLevel {
-                        if l < 1 { model.toggle(device, false) } else { model.setBrightness(device, Int(l)) }
-                    }
-                    dragLevel = nil
-                })
+            // на плитке полоска только показывает яркость; менять — в панели лампы
+            .allowsHitTesting(false)
         }
         .frame(height: 16)
-        .help("Потяните, чтобы изменить яркость")
     }
 
     /// Две полоски яркости лампы на монитор: передняя (белый) и задняя (её цвет)
@@ -499,11 +490,11 @@ struct DeviceTileButton: View {
                      color: WhitePreset.color(forKelvin: device.currentKelvin ?? 4500)) { v in
                 if v < 1 { lamp.setMainPower(false) } else { model.setBrightness(device, v) }
             }
-            .help("Спереди — потяните, чтобы изменить яркость")
+            .help("Спереди")
             BarStrip(level: lamp.bgOn ? Double(lamp.bgBright) : 0, color: lamp.bgColor) { v in
                 if v < 1 { lamp.setPower(false) } else { lamp.setBrightness(v) }
             }
-            .help("Сзади — потяните, чтобы изменить яркость")
+            .help("Сзади")
         }
         .frame(height: 16)
     }
@@ -706,7 +697,7 @@ struct ACControls: View {
                     Text("ВЕНТИЛЯТОР").font(HomeStyle.caps(10)).tracking(1.4).foregroundStyle(.secondary)
                     HStack(spacing: 6) {
                         ForEach(fans, id: \.self) { f in
-                            let selected = d.fanSpeed == f
+                            let selected = d.isOn && d.fanSpeed == f
                             Button { model.setFanSpeed(d, f) } label: {
                                 Text(ACText.fanTitle(f)).font(.system(size: 11, weight: .semibold))
                                     .lineLimit(1).minimumScaleFactor(0.8)
@@ -805,7 +796,8 @@ struct BackLightControls: View {
             }
         }
         .task {
-            await lamp.refresh()
+            // постоянное соединение живо — состояние уже свежее, лишнее соединение не открываем
+            if !lamp.isListening { await lamp.refresh() }
             level = lamp.bgOn ? Double(lamp.bgBright) : 0
         }
         .onChange(of: lamp.bgOn) { _, on in if !dragging { level = on ? Double(lamp.bgBright) : 0 } }
@@ -814,7 +806,7 @@ struct BackLightControls: View {
 
     private var status: String {
         switch lamp.reachable {
-        case nil: return "…"
+        case nil: return "Ищем…"
         case false: return "Нет связи"
         case true:
             if screen.enabled { return "Экран" }
@@ -1280,10 +1272,7 @@ struct BarStrip: View {
                 Capsule().fill(HomeStyle.text.opacity(0.12))
                 Capsule().fill(color).frame(width: l > 0 ? max(6, g.size.width * l / 100) : 0)
             }
-            .contentShape(Rectangle())
-            .highPriorityGesture(DragGesture(minimumDistance: 0)
-                .onChanged { v in drag = snapLevel(v.location.x / g.size.width * 100) }
-                .onEnded { _ in if let d = drag { commit(Int(d)) }; drag = nil })
+            .allowsHitTesting(false)   // только показывает
         }
         .frame(height: 6)
     }
