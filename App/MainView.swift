@@ -138,6 +138,7 @@ struct MainView: View {
         default:
             scroller {
                 VStack(alignment: .leading, spacing: 26) {
+                    UpdateBanner()
                     header
                     sectionBody
                 }
@@ -332,5 +333,54 @@ struct SidebarGlass: View {
                 LinearGradient(colors: [Color.white.opacity(0.16), Color.white.opacity(0.04), Color.white.opacity(0.08)],
                                startPoint: .top, endPoint: .bottom), lineWidth: 1))
             .shadow(color: .black.opacity(0.35), radius: 12, y: 4)
+    }
+}
+
+/// Плашка сверху: «Вышло обновление Deskly 2.6. Обновить?» — Да / Нет.
+/// «Нет» прячет её до следующей версии; обновиться можно и потом, в настройках.
+struct UpdateBanner: View {
+    @ObservedObject private var updater = Updater.shared
+    @AppStorage("dismissedUpdate") private var dismissed = ""
+
+    var body: some View {
+        if let latest = updater.latest, updater.available, dismissed != latest || updater.state == .updating {
+            HStack(spacing: 14) {
+                Image(systemName: "arrow.down.circle.fill").font(.system(size: 22)).foregroundStyle(HomeStyle.coral)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Вышло обновление \(SharedStore.appTitle) \(latest)")
+                        .font(.system(size: 14, weight: .semibold)).foregroundStyle(HomeStyle.text)
+                    Group {
+                        switch updater.state {
+                        case .updating: Text("Устанавливаю — приложение соберётся и перезапустится через пару минут")
+                        case .failed(let e): Text(e).foregroundStyle(.orange)
+                        default: Text("Обновить сейчас?")
+                        }
+                    }
+                    .font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(2)
+                }
+                Spacer(minLength: 12)
+                if updater.state == .updating {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Button { dismissed = latest } label: {
+                        Text("Нет").font(.system(size: 13, weight: .semibold)).foregroundStyle(HomeStyle.text)
+                            .padding(.horizontal, 16).frame(height: 32)
+                            .background(Capsule().fill(HomeStyle.text.opacity(0.06)))
+                            .overlay(Capsule().strokeBorder(HomeStyle.border, lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                    Button { updater.update() } label: {
+                        Text("Да, обновить").font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
+                            .padding(.horizontal, 16).frame(height: 32)
+                            .background(Capsule().fill(HomeStyle.coral))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 18).padding(.vertical, 14)
+            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(HomeStyle.text.opacity(0.05)))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(HomeStyle.coral.opacity(0.6), lineWidth: 1.5))
+            .transition(.move(edge: .top).combined(with: .opacity))
+        }
     }
 }

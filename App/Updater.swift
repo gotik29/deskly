@@ -21,6 +21,9 @@ final class Updater: ObservableObject {
     @Published private(set) var lastCheck: Date?
 
     var current: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0" }
+    /// Только для картинок предпросмотра: показать плашку обновления
+    func previewLatest(_ v: String) { latest = v }
+
     var available: Bool { latest.map { Self.newer($0, than: current) } ?? false }
     /// Папка с кодом (её записывает scripts/build.sh)
     var sourcePath: String? { SharedStore.defaults.string(forKey: "sourcePath") }

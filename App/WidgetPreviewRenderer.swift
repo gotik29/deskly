@@ -72,6 +72,10 @@ enum WidgetPreviewRenderer {
         save(WidgetDevicesView(scrollable: false) {}.frame(width: 440), "widget-devices")
         save(MenuContent(), "main-window")
         save(MainView().frame(width: 1180, height: 900), "main-wide")
+        if ProcessInfo.processInfo.environment["PREVIEW_UPDATE"] != nil {
+            Updater.shared.previewLatest("9.9")
+            save(MainView().frame(width: 1180, height: 1300), "main-update")
+        }
         let savedFavs = SharedStore.favoriteColors
         save(FavoriteColorsEditor(current: .init(rgb: 0xB45CFF), initialSlot: 3).frame(width: 300).padding(18).background(HomeStyle.offFill), "fav-editor")
         save(FavoriteColorsEditor(initialSlot: 0).frame(width: 300).padding(18).background(HomeStyle.offFill), "fav-editor-white")
