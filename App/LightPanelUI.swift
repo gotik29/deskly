@@ -235,7 +235,8 @@ struct FavoriteRow: View {
                 .buttonStyle(.plain)
                 .help("Изменить любимые цвета")
                 .popover(isPresented: $editing, arrowEdge: .bottom) {
-                    FavoriteColorsEditor(current: current).frame(width: 330).padding(14)
+                    FavoriteColorsEditor(current: current).frame(width: 300).padding(18)
+                        .presentationBackground(HomeStyle.offFill)
                 }
             }
         }
@@ -293,68 +294,96 @@ struct FavoriteColorsEditor: View {
     @State private var b = 255
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: 14) {
+            // кружки набора и «+»
+            HStack(spacing: 10) {
                 ForEach(favs.indices, id: \.self) { i in
                     Button { select(i) } label: {
-                        Circle().fill(favs[i].color).frame(width: 24, height: 24)
+                        Circle().fill(favs[i].color).frame(width: 28, height: 28)
                             .overlay(Circle().strokeBorder(HomeStyle.border, lineWidth: 1))
                             .overlay(Circle().strokeBorder(HomeStyle.text, lineWidth: 2).padding(-4).opacity(i == slot ? 1 : 0))
                     }
                     .buttonStyle(.plain)
                 }
-                Spacer(minLength: 6)
-                Picker("", selection: Binding(get: { favs[slot].kelvin == nil ? 0 : 1 }, set: { mode in
-                    update(mode == 1 ? .init(kelvin: 4000) : .init(rgb: rgbInt))
-                })) {
-                    Image(systemName: "paintpalette").tag(0)
-                    Image(systemName: "sun.max").tag(1)
+                if favs.count < 6 {
+                    Button {
+                        favs.append(current ?? .init(rgb: 0xFFFFFF)); save(); select(favs.count - 1)
+                    } label: {
+                        Image(systemName: "plus").font(.system(size: 12, weight: .bold)).foregroundStyle(.secondary)
+                            .frame(width: 28, height: 28)
+                            .overlay(Circle().strokeBorder(HomeStyle.text.opacity(0.35), style: StrokeStyle(lineWidth: 1.2, dash: [3, 3])))
+                    }
+                    .buttonStyle(.plain).help("Добавить цвет (до шести)")
                 }
-                .pickerStyle(.segmented).labelsHidden().frame(width: 76)
-                .help("Цвет или белый")
+                Spacer(minLength: 0)
             }
 
+            Picker("", selection: Binding(get: { favs[slot].kelvin == nil ? 0 : 1 }, set: { mode in
+                update(mode == 1 ? .init(kelvin: 4000) : .init(rgb: rgbInt))
+            })) {
+                Text("Цвет").tag(0)
+                Text("Белый").tag(1)
+            }
+            .pickerStyle(.segmented).labelsHidden().frame(maxWidth: .infinity)
+
             if let k = favs[slot].kelvin {
-                HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Circle().fill(favs[slot].color).frame(width: 36, height: 36)
+                            .overlay(Circle().strokeBorder(HomeStyle.border, lineWidth: 1))
+                        Text(String(k) + " K").font(.system(size: 17, weight: .semibold)).monospacedDigit()
+                        Spacer()
+                        Text(k < 3300 ? "тёплый" : k < 5000 ? "нейтральный" : "холодный")
+                            .font(.system(size: 12)).foregroundStyle(.secondary)
+                    }
                     Slider(value: Binding(get: { Double(k) }, set: { update(.init(kelvin: Int($0 / 100) * 100)) }),
                            in: 1700...6500)
                         .tint(HomeStyle.coral)
-                    Text(String(k) + " K").font(HomeStyle.mono(12)).frame(width: 58, alignment: .trailing)
                 }
             } else {
-                HStack(spacing: 6) {
-                    TextField("#FF6B4A", text: $hex)
-                        .textFieldStyle(.roundedBorder).font(HomeStyle.mono(12)).frame(width: 86)
-                        .onChange(of: hex) { _, v in
-                            if let n = Self.parseHex(v), n != favs[slot].rgb { setRGB(n) }
-                        }
+                HStack(spacing: 10) {
+                    // образец цвета — он же кнопка палитры
+                    ZStack {
+                        Circle().fill(favs[slot].color).frame(width: 36, height: 36)
+                            .overlay(Circle().strokeBorder(HomeStyle.border, lineWidth: 1))
+                        ColorPicker("", selection: Binding(get: { favs[slot].color }, set: { c in
+                            if let n = FavoriteColor.from(c).rgb, n != favs[slot].rgb { setRGB(n) }
+                        }), supportsOpacity: false)
+                        .labelsHidden().opacity(0.02).frame(width: 36, height: 36)
+                    }
+                    .help("Открыть палитру")
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("HEX").font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary)
+                        TextField("#FF6B4A", text: $hex)
+                            .textFieldStyle(.roundedBorder).font(HomeStyle.mono(13))
+                            .onChange(of: hex) { _, v in
+                                if let n = Self.parseHex(v), n != favs[slot].rgb { setRGB(n) }
+                            }
+                    }
+                }
+                HStack(spacing: 10) {
                     number("R", $r); number("G", $g); number("B", $b)
-                    ColorPicker("", selection: Binding(get: { favs[slot].color }, set: { c in
-                        if let n = FavoriteColor.from(c).rgb, n != favs[slot].rgb { setRGB(n) }
-                    }), supportsOpacity: false).labelsHidden().help("Палитра")
                 }
             }
 
-            HStack(spacing: 14) {
+            Divider()
+            HStack {
                 if let current {
-                    Button("Взять цвет лампы") { update(current); syncFields(current) }
-                }
-                // от одного до шести цветов
-                if favs.count < 6 {
-                    Button("+ Добавить") {
-                        favs.append(current ?? .init(kelvin: 4000)); save(); select(favs.count - 1)
+                    Button { update(current); syncFields(current) } label: {
+                        Label("Взять цвет лампы", systemImage: "eyedropper")
                     }
-                }
-                if favs.count > 1 {
-                    Button("Удалить") {
-                        favs.remove(at: slot); save(); select(min(slot, favs.count - 1))
-                    }
-                    .foregroundStyle(.red)
+                    .controlSize(.small)
                 }
                 Spacer()
-                Button("Стандартные") { favs = FavoriteColor.defaults; save(); select(0) }
+                if favs.count > 1 {
+                    Button(role: .destructive) {
+                        favs.remove(at: slot); save(); select(min(slot, favs.count - 1))
+                    } label: {
+                        Image(systemName: "trash")
+                    }
+                    .controlSize(.small).help("Удалить этот цвет")
+                }
             }
-            .buttonStyle(.link).font(.system(size: 11))
         }
         .onAppear { select(initialSlot) }
     }
@@ -362,16 +391,19 @@ struct FavoriteColorsEditor: View {
     private var rgbInt: Int { (r << 16) | (g << 8) | b }
 
     private func number(_ name: String, _ value: Binding<Int>) -> some View {
-        TextField(name, value: Binding(get: { value.wrappedValue },
-                                       set: { v in
-                                           // поле может «записать» то же значение при появлении — это не правка
-                                           let n = min(255, max(0, v))
-                                           guard n != value.wrappedValue else { return }
-                                           value.wrappedValue = n; setRGB(rgbInt)
-                                       }),
-                  format: .number)
-            .textFieldStyle(.roundedBorder).font(HomeStyle.mono(11)).frame(width: 40)
-            .help(name + " (0–255)")
+        VStack(alignment: .leading, spacing: 3) {
+            Text(name).font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary)
+            TextField(name, value: Binding(get: { value.wrappedValue },
+                                           set: { v in
+                                               // поле может «записать» то же значение при появлении — это не правка
+                                               let n = min(255, max(0, v))
+                                               guard n != value.wrappedValue else { return }
+                                               value.wrappedValue = n; setRGB(rgbInt)
+                                           }),
+                      format: .number)
+                .textFieldStyle(.roundedBorder).font(HomeStyle.mono(13))
+        }
+        .help(name + " (0–255)")
     }
 
     private func select(_ i: Int) {
@@ -449,7 +481,8 @@ struct FavoriteColorsSettingsRow: View {
         }
         .padding(.horizontal, 11).frame(height: 44)
         .popover(isPresented: $show, arrowEdge: .bottom) {
-            FavoriteColorsEditor(initialSlot: slot).frame(width: 330).padding(14)
+            FavoriteColorsEditor(initialSlot: slot).frame(width: 300).padding(18)
+                .presentationBackground(HomeStyle.offFill)
         }
         .onReceive(NotificationCenter.default.publisher(for: .favoritesChanged)) { _ in favs = SharedStore.favoriteColors }
     }
