@@ -13,7 +13,10 @@ enum SharedStore {
     /// Имя приложения
     static var appTitle: String { "Deskly" }
 
-    static var defaults: UserDefaults { UserDefaults(suiteName: groupID) ?? .standard }
+    /// Общие настройки приложения и виджета. Во время отрисовки превью (--render-widget) они
+    /// только читаются: переключатели и поля при отрисовке «записывали» значения и стирали
+    /// настоящие настройки (любимые цвета, «Вместе с ПК»).
+    static var defaults: UserDefaults { GuardedDefaults(suiteName: groupID) ?? .standard }
 
     private enum Key {
         static let token = "oauthToken"
@@ -406,5 +409,30 @@ struct FavoriteColor: Codable, Hashable {
     static func from(_ color: Color) -> FavoriteColor {
         let c = NSColor(color).usingColorSpace(.sRGB) ?? .white
         return .init(rgb: (Int((c.redComponent * 255).rounded()) << 16) | (Int((c.greenComponent * 255).rounded()) << 8) | Int((c.blueComponent * 255).rounded()))
+    }
+}
+
+
+/// UserDefaults, который не пишет, пока рисуется превью
+final class GuardedDefaults: UserDefaults {
+    override func set(_ value: Any?, forKey defaultName: String) {
+        guard !widgetPreviewRender else { return }
+        super.set(value, forKey: defaultName)
+    }
+    override func set(_ value: Bool, forKey defaultName: String) {
+        guard !widgetPreviewRender else { return }
+        super.set(value, forKey: defaultName)
+    }
+    override func set(_ value: Int, forKey defaultName: String) {
+        guard !widgetPreviewRender else { return }
+        super.set(value, forKey: defaultName)
+    }
+    override func set(_ value: Double, forKey defaultName: String) {
+        guard !widgetPreviewRender else { return }
+        super.set(value, forKey: defaultName)
+    }
+    override func removeObject(forKey defaultName: String) {
+        guard !widgetPreviewRender else { return }
+        super.removeObject(forKey: defaultName)
     }
 }

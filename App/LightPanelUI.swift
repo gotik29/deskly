@@ -507,9 +507,10 @@ struct OneColorSettings: View {
                 .padding(11)
             ForEach(lights) { d in
                 Divider().padding(.leading, 11)
-                row(d.name, symbol: d.symbol, isOn: Binding(
+                DeviceToggleRow(device: d, isOn: Binding(
                     get: { picked.isEmpty || picked.contains(d.id) },
                     set: { on in
+                        guard on != (picked.isEmpty || picked.contains(d.id)) else { return }
                         // первое снятие галочки: «все» превращаются в явный список без этой лампы
                         if picked.isEmpty { picked = Set(lights.map(\.id)) }
                         if on { picked.insert(d.id) } else { picked.remove(d.id) }
@@ -521,18 +522,18 @@ struct OneColorSettings: View {
                 Divider().padding(.leading, 11)
                 row("Задняя подсветка лампы на мониторе", symbol: "rays", isOn: Binding(
                     get: { backlight },
-                    set: { backlight = $0; SharedStore.oneColorBacklight = $0 }))
+                    set: { v in guard v != backlight else { return }; backlight = v; SharedStore.oneColorBacklight = v }))
             }
         }
     }
 
     private func row(_ title: String, symbol: String, isOn: Binding<Bool>) -> some View {
         HStack(spacing: 10) {
-            Image(systemName: symbol).frame(width: 18).foregroundStyle(HomeStyle.coral)
+            Image(systemName: symbol).font(.system(size: 15, weight: .semibold)).frame(width: 28).foregroundStyle(HomeStyle.coral)
             Text(title).font(.system(size: 13, weight: .medium)).foregroundStyle(HomeStyle.text).lineLimit(1)
             Spacer()
             Toggle("", isOn: isOn).toggleStyle(.switch).tint(HomeStyle.coral).labelsHidden().controlSize(.small)
         }
-        .padding(.horizontal, 11).frame(height: 42)
+        .padding(.horizontal, 11).frame(height: 44)
     }
 }
