@@ -324,16 +324,7 @@ struct PCSettings: View {
                 }
                 .padding(.horizontal, 11).frame(height: 40)
                 Divider().padding(.leading, 11)
-                Button(action: openPCGroup) {
-                    HStack {
-                        Image(systemName: "link").frame(width: 18).foregroundStyle(HomeStyle.accent)
-                        Text("Вместе с ПК").font(.system(size: 13, weight: .medium)).foregroundStyle(HomeStyle.text)
-                        Spacer()
-                        Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(.tertiary)
-                    }
-                    .padding(.horizontal, 11).frame(height: 44).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
+                PCGroupSettings()
             }
         }
     }
@@ -370,5 +361,45 @@ struct PCSettings: View {
         panel.allowedContentTypes = [.init(filenameExtension: "rdp") ?? .data]
         panel.canChooseDirectories = false
         if panel.runModal() == .OK, let url = panel.url { cfg.rdpFile = url.path; save() }
+    }
+}
+
+
+/// «Вместе с ПК»: какие лампы включаются вместе с компьютером — прямо в настройках
+struct PCGroupSettings: View {
+    @EnvironmentObject private var model: HomeModel
+    @State private var picked = Set(SharedStore.pcLinkedDeviceIDs)
+    @State private var turnOff = SharedStore.pcLinkedTurnOff
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Вместе с ПК").font(.system(size: 13, weight: .semibold)).foregroundStyle(HomeStyle.text)
+                Text("Отмеченные устройства включаются сами, когда включается компьютер — кнопкой в Deskly или на самом ПК.")
+                    .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.horizontal, 11).padding(.vertical, 10)
+            row("Выключать, когда ПК выключится", symbol: "power", isOn: Binding(
+                get: { turnOff }, set: { turnOff = $0; SharedStore.pcLinkedTurnOff = $0 }))
+            ForEach(model.info?.controllable ?? []) { d in
+                Divider().padding(.leading, 39)
+                row(d.name, symbol: d.symbol, isOn: Binding(
+                    get: { picked.contains(d.id) },
+                    set: { on in
+                        if on { picked.insert(d.id) } else { picked.remove(d.id) }
+                        SharedStore.pcLinkedDeviceIDs = Array(picked)
+                    }))
+            }
+        }
+    }
+
+    private func row(_ title: String, symbol: String, isOn: Binding<Bool>) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: symbol).frame(width: 18).foregroundStyle(HomeStyle.coral)
+            Text(title).font(.system(size: 13, weight: .medium)).foregroundStyle(HomeStyle.text).lineLimit(1)
+            Spacer()
+            Toggle("", isOn: isOn).toggleStyle(.switch).tint(HomeStyle.coral).labelsHidden().controlSize(.small)
+        }
+        .padding(.horizontal, 11).frame(height: 40)
     }
 }

@@ -193,10 +193,10 @@ struct MainView: View {
                             Text("КОМПЬЮТЕР").font(HomeStyle.caps(12)).tracking(1.6).foregroundStyle(HomeStyle.text.opacity(0.7))
                         }
                         if widgetPreviewRender {
-                            FixedGrid(items: [0, 1].map(PCSlot.init), columns: 3) { slot in pcCell(slot.id, info) }
+                            FixedGrid(items: [PCSlot(id: 0)], columns: 3) { _ in PCTile() }
                         } else {
                             LazyVGrid(columns: [GridItem(.adaptive(minimum: 240, maximum: 340), spacing: 14)], alignment: .leading, spacing: 14) {
-                                pcCell(0, info); pcCell(1, info)
+                                PCTile()
                             }
                         }
                     }
@@ -234,10 +234,6 @@ struct MainView: View {
         } else if let e = model.error {
             Label(e, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
         }
-    }
-
-    @ViewBuilder private func pcCell(_ i: Int, _ info: UserInfo) -> some View {
-        if i == 0 { PCTile() } else { PCGroupTile(info: info) { section = .pcGroup } }
     }
 
     private func block(_ title: String, symbol: String, devices: [Device]) -> some View {
