@@ -679,20 +679,23 @@ struct ACControls: View {
                             let selected = d.isOn && d.thermostatMode == m
                             let c = Device.acColor(for: m)
                             Button { model.setACMode(d, m) } label: {
-                                VStack(spacing: 6) {
-                                    Image(systemName: ACText.modeSymbol(m)).font(.system(size: 17, weight: .semibold))
+                                VStack(spacing: 7) {
+                                    Image(systemName: ACText.modeSymbol(m)).font(.system(size: 18, weight: .semibold))
                                         .foregroundStyle(selected ? Color.white : c)
-                                    Text(ACText.modeTitle(m)).font(.system(size: 10.5, weight: .semibold))
-                                        .lineLimit(1).minimumScaleFactor(0.9)
+                                        .frame(height: 20)
+                                    Text(ACText.modeShort(m)).font(.system(size: 12, weight: .semibold))
+                                        .lineLimit(1)
                                         .foregroundStyle(selected ? Color.white : HomeStyle.text)
                                 }
-                                .frame(maxWidth: .infinity).frame(height: 60)
+                                .padding(.horizontal, 6)
+                                .frame(maxWidth: .infinity).frame(height: 64)
                                 .background(RoundedRectangle(cornerRadius: 12, style: .continuous)
                                     .fill(selected ? c : HomeStyle.text.opacity(0.05)))
                                 .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
                                     .strokeBorder(selected ? Color.clear : HomeStyle.border, lineWidth: 1))
                             }
                             .buttonStyle(.plain)
+                            .help(ACText.modeTitle(m))
                         }
                     }
                 }

@@ -286,6 +286,10 @@ enum ACText {
         ["cool": "Охлаждение", "heat": "Обогрев", "auto": "Авто", "dry": "Осушение", "fan_only": "Вентилятор",
          "eco": "Эко"][m] ?? m
     }
+    /// Короткая подпись для кнопки режима
+    static func modeShort(_ m: String) -> String {
+        ["cool": "Холод", "heat": "Тепло", "auto": "Авто", "dry": "Сушка", "fan_only": "Обдув", "eco": "Эко"][m] ?? m
+    }
     static func modeSymbol(_ m: String) -> String {
         ["cool": "snowflake", "heat": "sun.max.fill", "auto": "arrow.triangle.2.circlepath", "dry": "drop.fill",
          "fan_only": "fan.fill", "eco": "leaf.fill"][m] ?? "circle"
