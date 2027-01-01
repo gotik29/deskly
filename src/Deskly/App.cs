@@ -32,8 +32,82 @@ public sealed class App : Application
         app.Run();
     }
 
+    /// Тонкая тёмная полоса прокрутки, как на Mac: без стрелок, полупрозрачная ручка,
+    /// при наведении шире и светлее. Стиль действует на все окна программы.
+    const string ScrollStyle = """
+        <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                            xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+          <Style x:Key="DesklyThumb" TargetType="Thumb">
+            <Setter Property="Template">
+              <Setter.Value>
+                <ControlTemplate TargetType="Thumb">
+                  <Border x:Name="b" CornerRadius="4" Background="#55FFFFFF"/>
+                  <ControlTemplate.Triggers>
+                    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="#88FFFFFF"/></Trigger>
+                    <Trigger Property="IsDragging" Value="True"><Setter TargetName="b" Property="Background" Value="#AAFFFFFF"/></Trigger>
+                  </ControlTemplate.Triggers>
+                </ControlTemplate>
+              </Setter.Value>
+            </Setter>
+          </Style>
+          <Style x:Key="DesklyPage" TargetType="RepeatButton">
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Template">
+              <Setter.Value><ControlTemplate TargetType="RepeatButton"><Border Background="Transparent"/></ControlTemplate></Setter.Value>
+            </Setter>
+          </Style>
+          <Style TargetType="ScrollBar">
+            <Setter Property="Background" Value="Transparent"/>
+            <Style.Triggers>
+              <Trigger Property="Orientation" Value="Vertical">
+                <Setter Property="Width" Value="12"/>
+                <Setter Property="MinWidth" Value="12"/>
+                <Setter Property="Template">
+                  <Setter.Value>
+                    <ControlTemplate TargetType="ScrollBar">
+                      <Grid Background="Transparent">
+                        <Track x:Name="PART_Track" IsDirectionReversed="True" Margin="0,6,0,6">
+                          <Track.DecreaseRepeatButton><RepeatButton Style="{StaticResource DesklyPage}" Command="ScrollBar.PageUpCommand"/></Track.DecreaseRepeatButton>
+                          <Track.IncreaseRepeatButton><RepeatButton Style="{StaticResource DesklyPage}" Command="ScrollBar.PageDownCommand"/></Track.IncreaseRepeatButton>
+                          <Track.Thumb><Thumb x:Name="t" Style="{StaticResource DesklyThumb}" Width="5" HorizontalAlignment="Right" Margin="0,0,3,0"/></Track.Thumb>
+                        </Track>
+                      </Grid>
+                      <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="t" Property="Width" Value="8"/></Trigger>
+                      </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                  </Setter.Value>
+                </Setter>
+              </Trigger>
+              <Trigger Property="Orientation" Value="Horizontal">
+                <Setter Property="Height" Value="12"/>
+                <Setter Property="MinHeight" Value="12"/>
+                <Setter Property="Template">
+                  <Setter.Value>
+                    <ControlTemplate TargetType="ScrollBar">
+                      <Grid Background="Transparent">
+                        <Track x:Name="PART_Track" Margin="6,0,6,0">
+                          <Track.DecreaseRepeatButton><RepeatButton Style="{StaticResource DesklyPage}" Command="ScrollBar.PageLeftCommand"/></Track.DecreaseRepeatButton>
+                          <Track.IncreaseRepeatButton><RepeatButton Style="{StaticResource DesklyPage}" Command="ScrollBar.PageRightCommand"/></Track.IncreaseRepeatButton>
+                          <Track.Thumb><Thumb x:Name="t" Style="{StaticResource DesklyThumb}" Height="5" VerticalAlignment="Bottom" Margin="0,0,0,3"/></Track.Thumb>
+                        </Track>
+                      </Grid>
+                      <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="t" Property="Height" Value="8"/></Trigger>
+                      </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                  </Setter.Value>
+                </Setter>
+              </Trigger>
+            </Style.Triggers>
+          </Style>
+        </ResourceDictionary>
+        """;
+
     void Begin(bool background)
     {
+        try { Resources.MergedDictionaries.Add((ResourceDictionary)System.Windows.Markup.XamlReader.Parse(ScrollStyle)); }
+        catch (Exception e) { Log("стиль прокрутки: " + e); }
         var home = Home.Shared;
         tray = new Forms.NotifyIcon
         {
