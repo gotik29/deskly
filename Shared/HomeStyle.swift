@@ -257,16 +257,20 @@ extension Device {
 struct DeviceImage: View {
     let device: Device
     var size: CGFloat = 56
+    /// Включено ли на самом деле (у лампы на монитор — по сети, Яндекс узнаёт с опозданием)
+    var isOn: Bool? = nil
 
     var body: some View {
+        let on = isOn ?? device.isOn
         if let name = device.imageName, let img = NSImage(named: name) {
             Image(nsImage: img)
                 .resizable().interpolation(.high).scaledToFit()
                 .frame(width: size, height: size)
-                .opacity(device.isOn || !device.canToggle ? 1 : 0.55)
-                .saturation(device.isOn ? 1 : 0.6)
+                .opacity(on || !device.canToggle ? 1 : 0.55)
+                .saturation(on ? 1 : 0.6)
+                .animation(.snappy, value: on)
         } else {
-            DeviceIcon(symbol: device.symbol, isOn: device.isOn, tint: device.tint, size: size * 0.75)
+            DeviceIcon(symbol: device.symbol, isOn: on, tint: device.tint, size: size * 0.75)
                 .frame(width: size, height: size)
         }
     }

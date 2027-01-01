@@ -370,7 +370,7 @@ struct DeviceTileButton: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top) {
                 // картинка устройства, как в Яндексе
-                DeviceImage(device: device, size: 58)
+                DeviceImage(device: device, size: 58, isOn: on)
                 Spacer(minLength: 0)
                 HStack(spacing: 6) {
                     if hasControls {
@@ -419,7 +419,10 @@ struct DeviceTileButton: View {
                 .lineLimit(1).monospacedDigit()
                 .contentTransition(.numericText())
                 .animation(.snappy, value: status)
-            if device.brightnessCapability != nil {
+            if barLive {
+                // лампа на монитор: две полоски, как кольцо в виджете — сверху передняя, снизу задняя
+                barBrightness.padding(.top, 8)
+            } else if device.brightnessCapability != nil {
                 brightnessBar.padding(.top, 8)
             } else if device.isAC, on {
                 acButtons.padding(.top, 6)
@@ -489,6 +492,22 @@ struct DeviceTileButton: View {
         }
         .frame(height: 16)
         .help("Потяните, чтобы изменить яркость")
+    }
+
+    /// Две полоски яркости лампы на монитор: передняя (белый) и задняя (её цвет)
+    private var barBrightness: some View {
+        VStack(spacing: 4) {
+            BarStrip(level: lamp.mainOn ? Double(lamp.mainBright) : 0,
+                     color: WhitePreset.color(forKelvin: device.currentKelvin ?? 4500)) { v in
+                if v < 1 { lamp.setMainPower(false) } else { model.setBrightness(device, v) }
+            }
+            .help("Спереди — потяните, чтобы изменить яркость")
+            BarStrip(level: lamp.bgOn ? Double(lamp.bgBright) : 0, color: lamp.bgColor) { v in
+                if v < 1 { lamp.setPower(false) } else { lamp.setBrightness(v) }
+            }
+            .help("Сзади — потяните, чтобы изменить яркость")
+        }
+        .frame(height: 16)
     }
 
     /// Кондиционер: температура −/+ прямо на плитке
@@ -1250,5 +1269,29 @@ struct PowerCircle: View {
             .background(Circle().fill(on ? HomeStyle.coral : HomeStyle.text.opacity(0.07)))
             .overlay(Circle().strokeBorder(on ? Color.clear : HomeStyle.border, lineWidth: 1))
             .animation(.spring(duration: 0.25), value: on)
+    }
+}
+
+
+/// Тонкая полоска яркости, которую можно тянуть
+struct BarStrip: View {
+    let level: Double
+    let color: Color
+    let commit: (Int) -> Void
+    @State private var drag: Double?
+
+    var body: some View {
+        let l = drag ?? level
+        GeometryReader { g in
+            ZStack(alignment: .leading) {
+                Capsule().fill(HomeStyle.text.opacity(0.12))
+                Capsule().fill(color).frame(width: l > 0 ? max(6, g.size.width * l / 100) : 0)
+            }
+            .contentShape(Rectangle())
+            .highPriorityGesture(DragGesture(minimumDistance: 0)
+                .onChanged { v in drag = snapLevel(v.location.x / g.size.width * 100) }
+                .onEnded { _ in if let d = drag { commit(Int(d)) }; drag = nil })
+        }
+        .frame(height: 6)
     }
 }
