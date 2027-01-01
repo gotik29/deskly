@@ -103,15 +103,6 @@ fileprivate func resolve(_ host: String) -> String? {
     return String(cString: buf)
 }
 
-fileprivate func httpGet(_ url: String) -> String? {
-    var req = URLRequest(url: URL(string: url)!); req.timeoutInterval = 2
-    let sem = DispatchSemaphore(value: 0); var out: String?
-    URLSession.shared.dataTask(with: req) { d, _, _ in
-        if let d = d { out = String(data: d, encoding: .utf8) }; sem.signal()
-    }.resume()
-    _ = sem.wait(timeout: .now() + 3)
-    return out
-}
 
 fileprivate func normMac(_ m: String) -> String {
     m.lowercased().split(separator: ":").map { $0.count == 1 ? "0" + $0 : String($0) }.joined(separator: ":")

@@ -63,6 +63,9 @@ enum WidgetPreviewRenderer {
         if let lamp = info?.devices.first(where: { !$0.scenes.isEmpty }) {
             save(LightPanelView(deviceID: lamp.id) {}, "panel-scenes")
         }
+        if let ac = info?.devices.first(where: \.isAC) {
+            save(LightPanelView(deviceID: ac.id) {}, "panel-ac")
+        }
         if let bar = info?.devices.first(where: { $0.isMonitorBar }) {
             save(LightPanelView(deviceID: bar.id) {}, "panel-bar")
         }

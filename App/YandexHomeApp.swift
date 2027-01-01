@@ -460,6 +460,7 @@ struct DeviceTileButton: View {
                 if device.isAC { ACControls(device: device) } else { LightControls(device: device) }
             }
             .environmentObject(model)
+            .presentationBackground(HomeStyle.background)
         }
         .disabled(!device.isOnline)
     }
@@ -611,67 +612,88 @@ struct ACControls: View {
         let d = current
         let t = d.targetTemp ?? 24
         let r = d.targetTempRange
-        VStack(spacing: 16) {
-            VStack(spacing: 2) {
-                Text(d.name.uppercased()).font(HomeStyle.caps(12)).tracking(1.5)
-                Text(d.isOn ? (d.thermostatMode.map(ACText.modeTitle) ?? "Включён") : "Выкл")
-                    .font(.subheadline).foregroundStyle(d.isOn ? d.acColor : .secondary)
+        let tint = d.isOn ? d.acColor : HomeStyle.text.opacity(0.35)
+        VStack(alignment: .leading, spacing: 18) {
+            // заголовок: режим и переключатель
+            HStack(alignment: .center) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("КЛИМАТ").font(HomeStyle.caps(11)).tracking(1.5).foregroundStyle(.secondary)
+                    Text(d.isOn ? (d.thermostatMode.map(ACText.modeTitle) ?? "Включён") : "Выключен")
+                        .font(.system(size: 20, weight: .semibold)).foregroundStyle(d.isOn ? d.acColor : HomeStyle.text)
+                }
+                Spacer()
+                Toggle("", isOn: Binding(get: { d.isOn }, set: { model.toggle(d, $0) }))
+                    .toggleStyle(.switch).tint(HomeStyle.coral).labelsHidden()
             }
 
-            // крупная температура с −/+
-            HStack(spacing: 18) {
-                round("minus") { model.setACTemperature(d, t - 1) }.disabled(t <= r.lowerBound)
+            // температура: кольцо цветом режима и кнопки − / +
+            HStack(spacing: 0) {
+                stepButton("minus") { model.setACTemperature(d, t - 1) }.disabled(t <= r.lowerBound)
+                Spacer()
                 ZStack {
-                    Circle().stroke(Color.primary.opacity(0.12), lineWidth: 8)
-                    Circle().trim(from: 0, to: d.isOn ? max(0.05, Double(t - r.lowerBound) / Double(max(1, r.upperBound - r.lowerBound))) : 0)
-                        .stroke(d.acColor, style: StrokeStyle(lineWidth: 8, lineCap: .round))
+                    Circle().stroke(HomeStyle.text.opacity(0.08), lineWidth: 10)
+                    Circle()
+                        .trim(from: 0, to: max(0.04, Double(t - r.lowerBound) / Double(max(1, r.upperBound - r.lowerBound))))
+                        .stroke(tint, style: StrokeStyle(lineWidth: 10, lineCap: .round))
                         .rotationEffect(.degrees(-90))
+                        .animation(.snappy, value: t)
                     VStack(spacing: 0) {
-                        Text("\(t)°").font(.system(size: 40, weight: .light)).monospacedDigit()
-                        Text("цель").font(.caption2).foregroundStyle(.secondary)
+                        Text("\(t)°").font(.system(size: 44, weight: .semibold, design: .rounded)).monospacedDigit()
+                            .contentTransition(.numericText()).animation(.snappy, value: t)
+                        Text("цель").font(.system(size: 11)).foregroundStyle(.secondary)
                     }
                 }
-                .frame(width: 110, height: 110)
-                round("plus") { model.setACTemperature(d, t + 1) }.disabled(t >= r.upperBound)
+                .frame(width: 132, height: 132)
+                Spacer()
+                stepButton("plus") { model.setACTemperature(d, t + 1) }.disabled(t >= r.upperBound)
             }
+            .padding(.horizontal, 8)
 
-            // режимы
+            // режимы — плоские карточки
             let order = ["cool", "heat", "auto", "dry", "fan_only", "eco"]
             let modes = d.modes("thermostat").sorted { (order.firstIndex(of: $0) ?? 99) < (order.firstIndex(of: $1) ?? 99) }
             if !modes.isEmpty {
-                HStack(spacing: 6) {
-                    ForEach(modes, id: \.self) { m in
-                        let selected = d.isOn && d.thermostatMode == m
-                        Button { model.setACMode(d, m) } label: {
-                            VStack(spacing: 3) {
-                                Image(systemName: ACText.modeSymbol(m)).font(.system(size: 15, weight: .semibold))
-                                Text(ACText.modeTitle(m)).font(.system(size: 9, weight: .medium)).lineLimit(1).minimumScaleFactor(0.7)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("РЕЖИМ").font(HomeStyle.caps(10)).tracking(1.4).foregroundStyle(.secondary)
+                    HStack(spacing: 8) {
+                        ForEach(modes, id: \.self) { m in
+                            let selected = d.isOn && d.thermostatMode == m
+                            let c = Device.acColor(for: m)
+                            Button { model.setACMode(d, m) } label: {
+                                VStack(spacing: 5) {
+                                    Image(systemName: ACText.modeSymbol(m)).font(.system(size: 16, weight: .semibold))
+                                        .foregroundStyle(selected ? Color.white : c)
+                                    Text(ACText.modeTitle(m)).font(.system(size: 10, weight: .semibold))
+                                        .lineLimit(1).minimumScaleFactor(0.75)
+                                        .foregroundStyle(selected ? Color.white : HomeStyle.text)
+                                }
+                                .frame(maxWidth: .infinity).frame(height: 56)
+                                .background(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .fill(selected ? c : HomeStyle.text.opacity(0.05)))
+                                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .strokeBorder(selected ? Color.clear : HomeStyle.border, lineWidth: 1))
                             }
-                            .foregroundStyle(selected ? Color.white : Color.primary)
-                            .frame(width: 52, height: 46)
-                            .background(RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .fill(selected ? d.acColor : HomeStyle.text.opacity(0.06)))
-                            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .strokeBorder(HomeStyle.text.opacity(selected ? 0.3 : 0.08), lineWidth: 0.6))
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
                     }
                 }
             }
 
-            // скорость вентилятора
+            // вентилятор — ряд плоских кнопок
             let fans = d.modes("fan_speed").sorted { (ACText.fanOrder.firstIndex(of: $0) ?? 99) < (ACText.fanOrder.firstIndex(of: $1) ?? 99) }
             if !fans.isEmpty {
-                VStack(alignment: .leading, spacing: 6) {
-                    Label("Вентилятор", systemImage: "fan").font(.caption).foregroundStyle(.secondary)
-                    HStack(spacing: 4) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("ВЕНТИЛЯТОР").font(HomeStyle.caps(10)).tracking(1.4).foregroundStyle(.secondary)
+                    HStack(spacing: 6) {
                         ForEach(fans, id: \.self) { f in
                             let selected = d.fanSpeed == f
                             Button { model.setFanSpeed(d, f) } label: {
                                 Text(ACText.fanTitle(f)).font(.system(size: 11, weight: .semibold))
-                                    .foregroundStyle(selected ? HomeStyle.inverse : Color.primary)
-                                    .frame(maxWidth: .infinity).padding(.vertical, 6)
-                                    .background(Capsule().fill(selected ? HomeStyle.text : Color.primary.opacity(0.10)))
+                                    .lineLimit(1).minimumScaleFactor(0.8)
+                                    .foregroundStyle(selected ? Color.white : HomeStyle.text)
+                                    .frame(maxWidth: .infinity).frame(height: 30)
+                                    .background(Capsule().fill(selected ? HomeStyle.coral : HomeStyle.text.opacity(0.05)))
+                                    .overlay(Capsule().strokeBorder(selected ? Color.clear : HomeStyle.border, lineWidth: 1))
                             }
                             .buttonStyle(.plain)
                         }
@@ -680,14 +702,17 @@ struct ACControls: View {
             }
         }
         .padding(20)
-        .frame(width: 320)
+        .frame(width: 360)
+        .background(TileBackground(isOn: false, radius: 16))
+        .padding(16)
     }
 
-    private func round(_ symbol: String, action: @escaping () -> Void) -> some View {
+    private func stepButton(_ symbol: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: symbol).font(.system(size: 16, weight: .bold))
-                .frame(width: 40, height: 40)
-                .background(Circle().fill(Color.primary.opacity(0.12)))
+            Image(systemName: symbol).font(.system(size: 17, weight: .bold)).foregroundStyle(HomeStyle.text)
+                .frame(width: 46, height: 46)
+                .background(Circle().fill(HomeStyle.text.opacity(0.06)))
+                .overlay(Circle().strokeBorder(HomeStyle.border, lineWidth: 1))
         }
         .buttonStyle(.plain)
     }
@@ -786,29 +811,6 @@ struct BackLightControls: View {
     }
 }
 
-/// Заголовок части лампы: название, состояние и своя кнопка питания
-struct PartHeader: View {
-    let title: String
-    let status: String
-    let isOn: Bool
-    let toggle: () -> Void
-
-    var body: some View {
-        HStack(spacing: 10) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title.uppercased()).font(HomeStyle.caps(12)).tracking(1.5)
-                Text(status).font(HomeStyle.mono(13)).foregroundStyle(.secondary).lineLimit(1)
-            }
-            Spacer(minLength: 0)
-            Button(action: toggle) {
-                PowerCircle(on: isOn, size: 28)
-            }
-            .buttonStyle(.plain)
-            .help(isOn ? "Выключить \(title.lowercased())" : "Включить \(title.lowercased())")
-        }
-        .frame(width: 190)
-    }
-}
 
 // MARK: - Окошко лампы (открывается по нажатию на кольцо в виджете)
 
@@ -908,7 +910,7 @@ struct LightPanelView: View {
 
     private var panelWidth: CGFloat {
         guard let device else { return 352 }
-        if device.isAC { return 320 }
+        if device.isAC { return 392 }
         var w: CGFloat = 352
         if device.isMonitorBar { w += 334 }
         if !device.scenes.isEmpty { w += 314 }
@@ -931,7 +933,7 @@ struct LightPanelView: View {
                     Spacer()
                     let allOn = anyOn(device)
                     // у лампы — переключатели в карточках; общая кнопка нужна лампе на монитор (обе части) и кондиционеру
-                    if device.isMonitorBar || device.isAC {
+                    if device.isMonitorBar {
                     Button {
                         // у лампы на монитор — обе части сразу, напрямую по сети
                         if device.isMonitorBar, Yeelight.shared.reachable == true { Yeelight.shared.setAll(!allOn) }
@@ -1025,19 +1027,6 @@ enum SceneStyle {
         case "jungle": return "leaf.fill"
         case "ocean", "sea": return "water.waves"
         default: return "sparkles"
-        }
-    }
-    static func color(_ id: String) -> Color {
-        switch id {
-        case "northern": return .mint
-        case "romance": return .pink
-        case "fire", "candle", "lava_lamp": return .orange
-        case "night": return .indigo
-        case "reading", "summer": return .yellow
-        case "rainbow", "party", "miracle": return .purple
-        case "christmas_tree", "jungle": return .green
-        case "christmas", "ocean", "sea": return .cyan
-        default: return .white.opacity(0.8)
         }
     }
 }
@@ -1240,11 +1229,6 @@ struct ColorDot: View {
             .animation(.easeOut(duration: 0.15), value: selected)
     }
 
-    static func nearestHue(_ h: Int, in list: [Int]) -> Int? {
-        func dist(_ a: Int, _ b: Int) -> Int { let d = abs(a - b) % 360; return min(d, 360 - d) }
-        guard let best = list.min(by: { dist($0, h) < dist($1, h) }), dist(best, h) <= 20 else { return nil }
-        return best
-    }
     static func hue(ofRGB rgb: Int) -> Int {
         let c = NSColor(red: CGFloat((rgb >> 16) & 255) / 255, green: CGFloat((rgb >> 8) & 255) / 255,
                         blue: CGFloat(rgb & 255) / 255, alpha: 1)
@@ -1252,19 +1236,6 @@ struct ColorDot: View {
     }
 }
 
-/// Процент крупно внутри ползунка, пока его тянут
-struct SliderPercent: View {
-    let level: Double
-    var darkText = false
-    var body: some View {
-        Text("\(Int(level))%")
-            .font(.system(size: 22, weight: .semibold)).monospacedDigit()
-            .foregroundStyle(level > 82 && darkText ? Color.black.opacity(0.75) : Color.primary)
-            .frame(maxHeight: .infinity, alignment: .top)
-            .padding(.top, 18)
-            .transition(.opacity)
-    }
-}
 
 
 /// Круглая кнопка питания: включено — зелёная, выключено — белая

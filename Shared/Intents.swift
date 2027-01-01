@@ -22,45 +22,7 @@ struct ToggleDeviceIntent: AppIntent {
     }
 }
 
-struct SetBrightnessIntent: AppIntent {
-    static let title: LocalizedStringResource = "Яркость лампы"
-    static let isDiscoverable = false
 
-    @Parameter(title: "Устройство") var deviceID: String
-    @Parameter(title: "Яркость, %") var brightness: Int
-
-    init() {}
-    init(deviceID: String, brightness: Int) {
-        self.deviceID = deviceID
-        self.brightness = brightness
-    }
-
-    func perform() async throws -> some IntentResult {
-        // уже горит — без лишнего «включись» (лампы по Matter от пачек команд теряют связь)
-        let isOn = SharedStore.loadSnapshot()?.devices.first { $0.id == deviceID }?.isOn ?? false
-        try await HomeActions.send([(deviceID, isOn ? [.brightness(brightness)] : [.onOff(true), .brightness(brightness)])])
-        return .result()
-    }
-}
-
-struct SwitchManyIntent: AppIntent {
-    static let title: LocalizedStringResource = "Выключить или включить несколько устройств"
-    static let isDiscoverable = false
-
-    @Parameter(title: "Устройства") var deviceIDs: [String]
-    @Parameter(title: "Включить") var turnOn: Bool
-
-    init() {}
-    init(deviceIDs: [String], turnOn: Bool) {
-        self.deviceIDs = deviceIDs
-        self.turnOn = turnOn
-    }
-
-    func perform() async throws -> some IntentResult {
-        try await HomeActions.setOn(deviceIDs, turnOn)
-        return .result()
-    }
-}
 
 /// Цвет для нескольких ламп: белый по температуре (kelvin > 0) или цвет по оттенку (hue 0…359)
 struct SetLightColorIntent: AppIntent {

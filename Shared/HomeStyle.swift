@@ -64,8 +64,10 @@ extension Device {
     }
 
     /// Цвет кондиционера по режиму, как в «Доме»: холод — голубой, тепло — оранжевый
-    var acColor: Color {
-        switch thermostatMode {
+    var acColor: Color { Device.acColor(for: thermostatMode) }
+
+    static func acColor(for mode: String?) -> Color {
+        switch mode {
         case "heat": return Color(red: 1.0, green: 0.58, blue: 0.0)
         case "auto": return Color(red: 0.20, green: 0.78, blue: 0.35)
         case "dry": return Color(red: 0.19, green: 0.78, blue: 0.75)
