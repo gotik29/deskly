@@ -22,4 +22,11 @@
     <Resource Include="app.ico" />
   </ItemGroup>
 
+  <!-- Windows Forms нужен только для значка у часов: его типы (Color, Brush, Button…) совпадают
+       по именам с WPF — не подключаем их глобально, обращаемся по полному имени -->
+  <ItemGroup>
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
+
 </Project>
