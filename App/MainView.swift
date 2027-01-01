@@ -32,7 +32,7 @@ struct MainView: View {
                         // а эта одинаковая всегда — тёмная заливка и тонкий блик по краю
                         .background(SidebarGlass())
                         // панель начинается ниже кнопок окна (закрыть/свернуть/развернуть) — они над ней, не на краю
-                        .padding(.horizontal, 8).padding(.bottom, 8).padding(.top, 38)
+                        .padding(.horizontal, 8).padding(.vertical, 38)
                     content.frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
