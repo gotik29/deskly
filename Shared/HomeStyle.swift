@@ -270,11 +270,17 @@ extension Device {
         return isLight && (n.contains("монитор") || n.contains("light bar") || n.contains("lightbar") || n.contains("monitor"))
     }
 
-    /// Картинка устройства (Shared/Images; в личной сборке — ещё Personal/DeviceImages); нет картинки — рисуем значок
+    /// Картинка устройства: в личной сборке — картинки из приложения Яндекса (Personal/DeviceImages,
+    /// только для себя), иначе — свои (Shared/Images/own-*, рисует scripts/make-device-images.swift)
     var imageName: String? {
+        if isMonitorBar { return "device-lightbar" }
+        if let p = personalImageName, NSImage(named: p) != nil { return p }
+        return ownImageName
+    }
+
+    private var personalImageName: String? {
         let n = name.lowercased()
         if isLight {
-            if isMonitorBar { return "device-lightbar" }
             if n.contains("лампа") || n.contains("ночник") || type.hasSuffix(".lamp") { return "device-lamp" }
             return "device-bulb"
         }
@@ -287,6 +293,31 @@ extension Device {
         case let t where t.hasPrefix("devices.types.remote") || t.hasPrefix("devices.types.media_device"): return "device-remote"
         default: return nil
         }
+    }
+
+    /// Своя картинка по типу устройства — есть для любого устройства
+    var ownImageName: String {
+        let n = name.lowercased(), t = type
+        if isLight {
+            if n.contains("люстр") || t.hasSuffix(".ceiling") || GroupID.isGroup(id) { return "own-ceiling" }
+            if n.contains("лент") || t.hasSuffix(".strip") { return "own-strip" }
+            if n.contains("лампа") || n.contains("ночник") || n.contains("торшер") || t.hasSuffix(".lamp") { return "own-lamp" }
+            return "own-bulb"
+        }
+        if t.hasPrefix("devices.types.socket") { return "own-socket" }
+        if t.hasPrefix("devices.types.switch") { return "own-switch" }
+        if t.hasPrefix("devices.types.thermostat") { return "own-ac" }
+        if t.hasPrefix("devices.types.media_device.tv") { return "own-tv" }
+        if t.hasPrefix("devices.types.smart_speaker") { return "own-station" }
+        if t.hasPrefix("devices.types.remote") || t.hasPrefix("devices.types.media_device") { return "own-remote" }
+        if t.hasPrefix("devices.types.hub") { return "own-hub" }
+        if t.hasPrefix("devices.types.sensor") { return "own-sensor" }
+        if t.hasPrefix("devices.types.vacuum_cleaner") { return "own-vacuum" }
+        if t.hasPrefix("devices.types.humidifier") { return "own-humidifier" }
+        if t.hasPrefix("devices.types.purifier") { return "own-purifier" }
+        if t.hasPrefix("devices.types.openable") { return "own-curtain" }
+        if t.hasPrefix("devices.types.cooking") { return "own-kettle" }
+        return "own-other"
     }
 }
 
@@ -306,30 +337,9 @@ struct DeviceImage: View {
                 .opacity(on || !device.canToggle ? 1 : 0.55)
                 .saturation(on ? 1 : 0.6)
                 .animation(.snappy, value: on)
-        } else if !widgetPreviewRender, let url = device.yandexIconURL {
-            // картинка Яндекса по типу устройства (40×40 на белом фоне — поэтому в белом кружке)
-            AsyncImage(url: url) { phase in
-                if let img = phase.image {
-                    Circle().fill(.white)
-                        .overlay(img.resizable().interpolation(.high).scaledToFit().padding(size * 0.2))
-                        .opacity(on || !device.canToggle ? 1 : 0.5)
-                } else {
-                    DeviceIcon(symbol: device.symbol, isOn: on, tint: device.tint, size: size * 0.75)
-                }
-            }
-            .frame(width: size * 0.8, height: size * 0.8)
-            .frame(width: size, height: size)
         } else {
             DeviceIcon(symbol: device.symbol, isOn: on, tint: device.tint, size: size * 0.75)
                 .frame(width: size, height: size)
         }
-    }
-}
-
-extension Device {
-    /// Картинка типа устройства с сервера Яндекса: её скачивает само приложение, в нём она не хранится
-    var yandexIconURL: URL? {
-        guard type.hasPrefix("devices.types.") else { return nil }
-        return URL(string: "https://avatars.mds.yandex.net/get-iot/icons-devices-\(type).svg/orig")
     }
 }

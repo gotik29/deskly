@@ -2,7 +2,7 @@
 
 Хаб для всего света в доме: Умный дом Яндекса, лампы Yeelight по домашней сети, а в будущем — подсветка компьютера. Приложение для macOS с виджетом рабочего стола. Версия для Windows — в ветке [`windows`](../../tree/windows).
 
-> **Скачать:** Mac — собирается из кода (инструкция ниже) · Windows — [Deskly.exe](https://github.com/gotik29/deskly/releases/download/windows-v0.7.2/Deskly.exe) (пробная версия 0.7.2, [все выпуски для Windows](https://github.com/gotik29/deskly/releases?q=windows&expanded=true))
+> **Скачать:** Mac — собирается из кода (инструкция ниже) · Windows — [Deskly.exe](https://github.com/gotik29/deskly/releases/download/windows-v0.8/Deskly.exe) (пробная версия 0.8, [все выпуски для Windows](https://github.com/gotik29/deskly/releases?q=windows&expanded=true))
 
 ![Главное окно](docs/screens/main.png)
 
