@@ -295,11 +295,22 @@ public sealed class MainWindow : Window
         }
         buttons.Children.Add(Ui.Power(on, () => _ = home.Toggle(d, !on)));
         DockPanel.SetDock(buttons, Dock.Right); top.Children.Add(buttons);
-        top.Children.Add(new Border
+        if (DeviceImages.Get(d, home.IsBar(d)) is { } pic)
         {
-            Width = 46, Height = 46, CornerRadius = new CornerRadius(23), HorizontalAlignment = HorizontalAlignment.Left,
-            Background = on ? Brushes.White : Ui.Fill, Child = Ui.Icon(d.Glyph, 21, on ? Brushes.Black : Ui.Secondary),
-        });
+            // картинка устройства, как на Mac; выключенное — приглушённое
+            top.Children.Add(new Image
+            {
+                Source = pic, Width = 58, Height = 58, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
+                Margin = new Thickness(-4, -6, 0, 0), Opacity = on || !d.CanToggle ? 1 : 0.55,
+            });
+            RenderOptions.SetBitmapScalingMode(top.Children[^1], BitmapScalingMode.HighQuality);
+        }
+        else
+            top.Children.Add(new Border
+            {
+                Width = 46, Height = 46, CornerRadius = new CornerRadius(23), HorizontalAlignment = HorizontalAlignment.Left,
+                Background = on ? Brushes.White : Ui.Fill, Child = Ui.Icon(d.Glyph, 21, on ? Brushes.Black : Ui.Secondary),
+            });
         g.Children.Add(top);
 
         var names = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 12) };
@@ -559,6 +570,17 @@ public sealed class MainWindow : Window
             Ui.Row("Связь по сети", Ui.Value(lampState), null, null, lamp.Reachable ? null : "Нужна для задней подсветки. В приложении Yeelight включите у лампы «Управление по локальной сети»."),
             Ui.Row("Адрес лампы", ipBox, null, null, "Пусто — найти автоматически. Enter — применить."),
             Ui.Row("Найти лампу заново", Ui.Pill("Искать", () => { lamp.Rediscover(); Render(); }, false, "\uE721", 30))));
+
+        // картинки устройств
+        var pics = DeviceImages.Count;
+        page.Children.Add(Ui.SectionHeader("\uEB9F", "Картинки устройств"));
+        page.Children.Add(Ui.Group(
+            Ui.Row(pics > 0 ? $"В папке {pics} картинок" : "Своих картинок нет", Ui.Pill("Открыть папку", () =>
+            {
+                System.IO.Directory.CreateDirectory(DeviceImages.Folder);
+                Open(DeviceImages.Folder);
+            }, false, "\uE838", 30), null, null, "Положите сюда картинки device-bulb.png, device-lamp.png и т. д. — они появятся на плитках. Без них — значки."),
+            Ui.Row("Обновить картинки", Ui.Pill("Обновить", () => { DeviceImages.Reload(); Render(); }, false, "\uE72C", 30))));
 
         // компьютер
         page.Children.Add(Ui.SectionHeader("\uE7F4", "Компьютер"));
