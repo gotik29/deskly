@@ -320,17 +320,6 @@ struct FixedGrid<Item: Identifiable, Cell: View>: View {
 private struct PCSlot: Identifiable { let id: Int }
 
 
-/// Полупрозрачный фон окна (размытые обои) с лёгким затемнением
-struct WindowBackdrop: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSVisualEffectView {
-        let v = NSVisualEffectView()
-        v.material = .underWindowBackground
-        v.blendingMode = .behindWindow
-        v.state = .active
-        return v
-    }
-    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {}
-}
 
 
 /// Панель слева: тёмная, чуть светлее фона, с тонким светлым бликом по краю — как стекло,
