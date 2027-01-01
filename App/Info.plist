@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
 	<key>AppGroupID</key>
-	<string>$(TeamIdentifierPrefix)$(APP_BUNDLE_NAME)</string>
+	<string>$(TeamIdentifierPrefix)$(APP_GROUP_NAME)</string>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>ru</string>
 	<key>CFBundleDisplayName</key>
@@ -30,6 +30,7 @@
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>lighthub</string>
+				<string>yandexhome</string>
 				<string>wakepc</string>
 			</array>
 		</dict>

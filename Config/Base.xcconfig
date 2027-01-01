@@ -2,6 +2,8 @@
 // scripts/build.sh сам создаст Signing.xcconfig с вашей командой разработчика.
 
 APP_BUNDLE_NAME = lighthub
+// группа приложений (общие данные приложения и виджета); по умолчанию — как идентификатор
+APP_GROUP_NAME = $(APP_BUNDLE_NAME)
 APP_PRODUCT_NAME = LightHub
 APP_EXECUTABLE = LightHub
 WIDGET_EXECUTABLE = LightHubWidget

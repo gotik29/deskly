@@ -42,7 +42,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 Task { @MainActor in PCController.shared.wakeAndConnect() }
                 continue
             }
-            if url.scheme == "yandexhome", url.host == "light" || url.host == "device",
+            if url.scheme == "lighthub" || url.scheme == "yandexhome", url.host == "light" || url.host == "device",
                       let id = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "id" })?.value {
                 Task { @MainActor in LightPanel.show(deviceID: id) }
             }

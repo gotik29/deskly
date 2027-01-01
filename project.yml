@@ -42,18 +42,18 @@ targets:
         LSUIElement: true
         CFBundleIconFile: AppIcon
         LSApplicationCategoryType: public.app-category.utilities
-        AppGroupID: $(TeamIdentifierPrefix)$(APP_BUNDLE_NAME)
+        AppGroupID: $(TeamIdentifierPrefix)$(APP_GROUP_NAME)
         NSLocalNetworkUsageDescription: Нужно, чтобы управлять лампами Yeelight по домашней сети и включать домашний ПК.
         NSAppleEventsUsageDescription: Нужно, чтобы подключать VPN до дома в Tunnelblick перед включением ПК.
         CFBundleURLTypes:
           - CFBundleURLName: lighthub.links
-            CFBundleURLSchemes: [lighthub, wakepc]
+            CFBundleURLSchemes: [lighthub, yandexhome, wakepc]
     entitlements:
       path: App/LightHub.entitlements
       properties:
         com.apple.security.network.client: true
         com.apple.security.application-groups:
-          - $(TeamIdentifierPrefix)$(APP_BUNDLE_NAME)
+          - $(TeamIdentifierPrefix)$(APP_GROUP_NAME)
     dependencies:
       - target: LightHubWidget
 
@@ -77,7 +77,7 @@ targets:
         CFBundleDisplayName: $(APP_PRODUCT_NAME)
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        AppGroupID: $(TeamIdentifierPrefix)$(APP_BUNDLE_NAME)
+        AppGroupID: $(TeamIdentifierPrefix)$(APP_GROUP_NAME)
         NSLocalNetworkUsageDescription: Нужно, чтобы выключать заднюю подсветку лампы Yeelight по домашней сети.
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
@@ -87,4 +87,4 @@ targets:
         com.apple.security.app-sandbox: true
         com.apple.security.network.client: true
         com.apple.security.application-groups:
-          - $(TeamIdentifierPrefix)$(APP_BUNDLE_NAME)
+          - $(TeamIdentifierPrefix)$(APP_GROUP_NAME)

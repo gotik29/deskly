@@ -39,7 +39,7 @@ get() { echo "$SETTINGS" | sed -n "s/^ *$1 = //p" | head -1 }
 PRODUCT="$(get FULL_PRODUCT_NAME)"
 EXE="$(get EXECUTABLE_NAME)"
 TEAM="$(get DEVELOPMENT_TEAM)"
-GROUP="$TEAM.$(get APP_BUNDLE_NAME)"
+GROUP="$TEAM.$(get APP_GROUP_NAME)"
 
 xcodebuild -project LightHub.xcodeproj -scheme LightHub -configuration Release \
   -derivedDataPath build.noindex -allowProvisioningUpdates -quiet build
