@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <ApplicationIcon>app.ico</ApplicationIcon>
+    <AssemblyName>Deskly</AssemblyName>
+    <RootNamespace>Deskly</RootNamespace>
+    <Version>0.1.0</Version>
+    <Product>Deskly</Product>
+    <Company>gotik29</Company>
+    <Description>Deskly — хаб для света: Умный дом Яндекса и лампы Yeelight</Description>
+    <!-- собирается и на Mac/Linux (в GitHub Actions — на Windows) -->
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="app.ico" />
+  </ItemGroup>
+
+</Project>

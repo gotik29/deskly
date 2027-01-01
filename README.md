@@ -1,6 +1,6 @@
-# LightHub для Windows
+# Deskly для Windows
 
-Версия LightHub для Windows — **в разработке**. Версия для macOS уже работает: ветка [`macos`](../../tree/macos).
+Версия Deskly для Windows — **первая пробная (0.1)**. Скачать: [выпуски](../../releases) → `Deskly.exe` (выпуски с тегом windows-v…). Версия для macOS уже работает: ветка [`macos`](../../tree/macos).
 
 ## Что будет
 
@@ -26,3 +26,16 @@
 ## Лицензия
 
 MIT.
+
+
+## Установка
+
+1. Скачайте `Deskly.exe` со страницы [выпусков](../../releases) (тег `windows-v…`).
+2. Запустите. Windows может предупредить «неизвестный издатель» — нажмите «Подробнее» → «Выполнить в любом случае» (у программы пока нет платной подписи).
+3. Нажмите «Получить ключ на Яндексе», скопируйте ключ и вставьте.
+
+Программа живёт в трее (значок у часов). Виджет на рабочем столе можно перетаскивать.
+
+## Сборка
+
+`.NET 8`, WPF. Собирается на серверах GitHub (`.github/workflows/windows.yml`) при каждом push в ветку `windows`; тег `windows-vX.Y` — выпуск с готовым `Deskly.exe`. Локально: `dotnet publish src/Deskly/Deskly.csproj -c Release -r win-x64 --self-contained -p:PublishSingleFile=true`.

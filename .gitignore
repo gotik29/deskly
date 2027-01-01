@@ -1,6 +1,6 @@
-build.noindex/
-*.xcodeproj/
-Signing.xcconfig
-Personal/
+bin/
+obj/
+out/
+*.user
+.vs/
 .DS_Store
-xcuserdata/

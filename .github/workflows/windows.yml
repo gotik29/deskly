@@ -1,0 +1,41 @@
+# Сборка Deskly для Windows. На каждый push в ветку windows — проверочная сборка.
+# Тег windows-vX.Y — сборка и выпуск на GitHub с готовым Deskly.exe.
+name: Windows
+
+on:
+  push:
+    branches: [windows]
+    tags: ["windows-v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - name: Собрать
+        run: dotnet publish src/Deskly/Deskly.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o out
+      - name: Упаковать
+        shell: pwsh
+        run: Compress-Archive -Path out/Deskly.exe -DestinationPath Deskly-Windows.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Deskly-Windows
+          path: |
+            out/Deskly.exe
+            Deskly-Windows.zip
+      - name: Выпуск
+        if: startsWith(github.ref, 'refs/tags/windows-v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" out/Deskly.exe Deskly-Windows.zip \
+            --title "Deskly ${GITHUB_REF_NAME#windows-} для Windows" \
+            --notes-file CHANGELOG.md --prerelease
