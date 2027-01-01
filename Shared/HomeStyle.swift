@@ -153,13 +153,21 @@ struct TileBackground: View {
     var radius: CGFloat = 16
     /// Цвет света включённого устройства — им окрашена рамка
     var glow: Color? = nil
+    /// Несколько цветов (сцена «Чудо», «Радуга»…) — рамка переливается ими по кругу
+    var glowColors: [Color] = []
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        let colors = glowColors.count > 1 ? glowColors : [glow ?? glowColors.first ?? HomeStyle.coral]
         shape
             .fill(isOn ? HomeStyle.onFill : HomeStyle.offFill)
-            .overlay(shape.strokeBorder(isOn ? (glow ?? HomeStyle.coral).opacity(0.85) : HomeStyle.border,
-                                        lineWidth: isOn ? 1.5 : 1))
+            .overlay {
+                if isOn {
+                    shape.strokeBorder(AngularGradient(colors: colors + [colors[0]], center: .center), lineWidth: 2)
+                } else {
+                    shape.strokeBorder(HomeStyle.border, lineWidth: 1)
+                }
+            }
     }
 }
 

@@ -153,6 +153,7 @@ struct MainView: View {
             Text(title).font(.system(size: 30, weight: .bold, design: .rounded))
             Spacer()
             if let info = model.info { summary(info) }
+            AllColorsButton()
             if model.loading { ProgressView().controlSize(.small) }
             CircleButton(symbol: "arrow.clockwise", help: "Обновить") { Task { await model.refresh() } }
         }
@@ -186,6 +187,19 @@ struct MainView: View {
         if let info = model.info {
             switch section {
             case .home:
+                if SharedStore.pcConfig.isSet {
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack(spacing: 8) {
+                            Image(systemName: "desktopcomputer").font(.system(size: 13, weight: .semibold)).foregroundStyle(HomeStyle.coral)
+                            Text("КОМПЬЮТЕР").font(HomeStyle.caps(12)).tracking(1.6).foregroundStyle(HomeStyle.text.opacity(0.7))
+                        }
+                        HStack(spacing: 14) {
+                            PCTile().frame(maxWidth: 340)
+                            PCGroupTile(info: info) { section = .pcGroup }.frame(maxWidth: 340)
+                            Spacer(minLength: 0)
+                        }
+                    }
+                }
                 if !favorites.isEmpty { block("Избранное", symbol: "star.fill", devices: favorites) }
                 ForEach(info.devicesByRoom(\.canToggle), id: \.title) { room in
                     VStack(alignment: .leading, spacing: 12) {

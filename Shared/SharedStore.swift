@@ -1,3 +1,5 @@
+import SwiftUI
+import AppKit
 import Foundation
 #if canImport(WidgetKit)
 import WidgetKit
@@ -44,6 +46,12 @@ enum SharedStore {
     static var pcConfig: PCConfig {
         get { defaults.data(forKey: "pcConfig").flatMap { try? JSONDecoder().decode(PCConfig.self, from: $0) } ?? PCConfig() }
         set { defaults.set(try? JSONEncoder().encode(newValue), forKey: "pcConfig"); reloadWidgets() }
+    }
+
+    /// Шесть любимых цветов для быстрого выбора (меняются в настройках или правым кликом)
+    static var favoriteColors: [FavoriteColor] {
+        get { defaults.data(forKey: "favoriteColors").flatMap { try? JSONDecoder().decode([FavoriteColor].self, from: $0) } ?? FavoriteColor.defaults }
+        set { defaults.set(try? JSONEncoder().encode(newValue), forKey: "favoriteColors") }
     }
 
     /// С какого экрана брать цвета для задней подсветки (0 — сам выберет внешний)
@@ -320,4 +328,35 @@ struct PCConfig: Codable, Equatable {
     var homeRouterMAC = ""
 
     var isSet: Bool { !mac.isEmpty && !ip.isEmpty }
+}
+
+
+/// Любимый цвет: белый с температурой (кельвины) или цвет (RGB)
+struct FavoriteColor: Codable, Hashable {
+    var kelvin: Int?
+    var rgb: Int?
+
+    static let defaults: [FavoriteColor] = [
+        .init(kelvin: 2700), .init(kelvin: 4500), .init(kelvin: 6500),
+        .init(rgb: 0xFF6B4A), .init(rgb: 0x8B5CF6), .init(rgb: 0x2F7BFF),
+    ]
+
+    var color: Color {
+        if let k = kelvin {
+            let t = min(max(Double(k - 2700) / 3800, 0), 1)
+            return Color(red: 1.0 - 0.18 * t, green: 0.78 + 0.14 * t, blue: 0.52 + 0.48 * t)
+        }
+        let i = rgb ?? 0xFFFFFF
+        return Color(red: Double((i >> 16) & 255) / 255, green: Double((i >> 8) & 255) / 255, blue: Double(i & 255) / 255)
+    }
+    var name: String { kelvin.map { "Белый \($0) K" } ?? String(format: "#%06X", rgb ?? 0) }
+
+    static func fromHue(_ h: Int) -> FavoriteColor {
+        let c = NSColor(hue: CGFloat(h) / 360, saturation: 0.9, brightness: 1, alpha: 1).usingColorSpace(.sRGB)!
+        return .init(rgb: (Int(c.redComponent * 255) << 16) | (Int(c.greenComponent * 255) << 8) | Int(c.blueComponent * 255))
+    }
+    static func from(_ color: Color) -> FavoriteColor {
+        let c = NSColor(color).usingColorSpace(.sRGB) ?? .white
+        return .init(rgb: (Int((c.redComponent * 255).rounded()) << 16) | (Int((c.greenComponent * 255).rounded()) << 8) | Int((c.blueComponent * 255).rounded()))
+    }
 }

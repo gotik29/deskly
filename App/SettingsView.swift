@@ -111,23 +111,8 @@ struct SettingsView: View {
                         .padding(11)
                     }
 
-                    section("Лампа Yeelight по сети", "lightbulb.led.fill") {
-                        row("Состояние", value: {
-                            switch lamp.reachable {
-                            case true: return "На связи · \(YeelightLAN.host ?? "")"
-                            case false: return "Не найдена"
-                            default: return "Ищу…"
-                            }
-                        }())
-                        divider
-                        button("Найти лампу заново", symbol: "arrow.triangle.2.circlepath") {
-                            YeelightLAN.host = nil
-                            lamp.reconnect()
-                        }
-                        divider
-                        Text("Нужно, чтобы в приложении Yeelight у лампы было включено «Управление по локальной сети» (LAN Control). Тогда работают задняя подсветка, цвета экрана и мгновенные обновления.")
-                            .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                            .padding(11)
+                    section("Любимые цвета", "paintpalette.fill") {
+                        FavoriteColorsEditor()
                     }
 
                     section("Синхронизация", "arrow.left.arrow.right") {

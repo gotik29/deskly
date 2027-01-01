@@ -346,7 +346,15 @@ struct DeviceTileButton: View {
     private var hasControls: Bool {
         device.isAC || device.brightnessCapability != nil || device.colorModel != nil || device.temperatureRange != nil
     }
+    /// Рамка — цветом света: у белого — его оттенок, у цветного — сам цвет
+    private var borderColor: Color {
+        if barLive { return glowColors.first ?? .white }
+        return device.lightColor
+    }
+
     private var glowColors: [Color] {
+        // лампа на монитор: цвет задней подсветки, а если она выключена — белый передней части
+        if barLive { return lamp.bgOn ? [lamp.bgColor] : [WhitePreset.color(forKelvin: device.currentKelvin ?? 4500)] }
         if let sc = device.currentScene { return ScenePalette.colors(sc) }
         let inst = device.colorCapability?.state?.instance
         if inst == "hsv" || inst == "rgb" { return [device.lightColor] }
@@ -415,7 +423,7 @@ struct DeviceTileButton: View {
         }
         .padding(12)
         .frame(height: 148)
-        .background(TileBackground(isOn: on, radius: 18, glow: glowColors.last))
+        .background(TileBackground(isOn: on, radius: 18, glow: borderColor, glowColors: device.currentScene != nil && !barLive ? glowColors : []))
         .scaleEffect(hover ? 1.015 : 1)
         .animation(.spring(duration: 0.25), value: on)
         .animation(.spring(duration: 0.2), value: hover)
@@ -524,6 +532,11 @@ struct LightControls: View {
                         if v < 1 { model.toggle(current, false) } else { model.setBrightness(current, v) }
                     }
                 }
+                if current.temperatureRange != nil || current.colorModel != nil {
+                    FavoriteRow(whitesOnly: current.isMonitorBar || current.colorModel == nil, current: currentFavorite) {
+                        model.apply($0, to: current)
+                    }
+                }
                 if let r = current.temperatureRange {
                     SpectrumStrip(kind: .temperature(r), value: whiteValue) { model.setTemperature(current, $0) }
                 }
@@ -562,6 +575,12 @@ struct LightControls: View {
         if current.isMonitorBar { return WhitePreset.color(forKelvin: current.currentKelvin ?? 4500) }
         if let sc = current.currentScene { return ScenePalette.colors(sc).first ?? current.lightColor }
         return current.lightColor
+    }
+    private var currentFavorite: FavoriteColor? {
+        guard current.isOn, current.currentScene == nil else { return nil }
+        if let k = current.currentKelvin { return .init(kelvin: k) }
+        if current.currentHue != nil { return FavoriteColor.from(current.lightColor) }
+        return nil
     }
     private var whiteValue: Double? {
         guard current.isOn, current.currentScene == nil, let k = current.currentKelvin else { return nil }
@@ -712,6 +731,8 @@ struct BackLightControls: View {
                     if v < 1 { lamp.setPower(false) } else { lamp.setBrightness(v) }
                 }
                 .disabled(screen.enabled)
+                FavoriteRow(current: lamp.bgOn && !screen.enabled ? lamp.currentFavorite : nil) { lamp.apply($0) }
+                    .disabled(screen.enabled)
                 SpectrumStrip(kind: .temperature(1700...6500),
                               value: lamp.bgOn && !lamp.bgColorMode && !screen.enabled ? Double(lamp.bgCT) : nil) { lamp.setTemperature($0) }
                     .disabled(screen.enabled)

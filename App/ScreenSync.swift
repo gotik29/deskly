@@ -10,7 +10,7 @@ import SwiftUI
 /// не нагружает Mac. Средний цвет считаем с упором на яркие и насыщенные пиксели, сглаживаем.
 /// Режима «музыки» (set_music) у Light Bar Pro нет, а лимит — 60 команд на одно соединение
 /// («client quota exceeded»). Проверено: новое соединение получает новые 60. Поэтому цвета шлём
-/// по отдельному «быстрому» соединению и переоткрываем его каждые 55 команд — до 8 обновлений
+/// по отдельному «быстрому» соединению и переоткрываем его каждые 55 команд — до 4 обновлений
 /// в секунду. Яркость всегда 100 %: иначе на стене подсветку не видно.
 /// Эффекты (bg_start_cf) не используем — они отключают пульт.
 @MainActor
@@ -22,6 +22,15 @@ final class ScreenSync: NSObject, ObservableObject {
 
     private var stream: SCStream?
     private let output = FrameOutput()
+    private lazy var streamWatcher = StreamWatcher { [weak self] in
+        // macOS остановила запись (сон, отключили монитор) — запускаем заново
+        Task { @MainActor in
+            guard let self, self.enabled else { return }
+            try? await Task.sleep(for: .seconds(1))
+            self.stream = nil
+            try? await self.startCapture()
+        }
+    }
     private var saved: (on: Bool, rgb: Int, bright: Int, colorMode: Bool, ct: Int)?
 
     // сглаженный цвет 0…1 и яркость 1…100
@@ -29,7 +38,8 @@ final class ScreenSync: NSObject, ObservableObject {
     private var sentRGB = -1
     private var lastColor = Date.distantPast
     private var fast: NWConnection?
-    private var fastSent = 0
+    private var fastBroken = false
+    private var fastRetryAt = Date.distantPast
 
     func toggle() { enabled ? stop() : start() }
 
@@ -77,7 +87,7 @@ final class ScreenSync: NSObject, ObservableObject {
         enabled = false
         Task { try? await stream?.stopCapture() }
         stream = nil
-        fast?.cancel(); fast = nil
+        fast?.cancel(); fast = nil; fastBroken = false
         // возвращаем подсветку, какой она была до включения
         if let s = saved {
             Yeelight.shared.applyBack(on: s.on, bright: s.bright,
@@ -113,7 +123,7 @@ final class ScreenSync: NSObject, ObservableObject {
         output.onFrame = { [weak self] rgb in
             Task { @MainActor in self?.frame(rgb) }
         }
-        let s = SCStream(filter: filter, configuration: cfg, delegate: nil)
+        let s = SCStream(filter: filter, configuration: cfg, delegate: streamWatcher)
         try s.addStreamOutput(output, type: .screen, sampleHandlerQueue: output.queue)
         try await s.startCapture()
         stream = s
@@ -130,30 +140,60 @@ final class ScreenSync: NSObject, ObservableObject {
         let rgb = (Int(r / mx * 255) << 16) | (Int(g / mx * 255) << 8) | Int(b / mx * 255)
         let now = Date()
         // до 8 раз в секунду, только если цвет заметно изменился
-        if colorDistance(rgb, sentRGB) > 12, now.timeIntervalSince(lastColor) >= 0.125 {
-            fastSend("bg_set_rgb", [max(1, rgb), "smooth", 150])
+        if colorDistance(rgb, sentRGB) > 12, now.timeIntervalSince(lastColor) >= 0.25 {
+            fastSend("bg_set_rgb", [max(1, rgb), "smooth", 250])
             sentRGB = rgb; lastColor = now
         }
     }
 
-    /// Команда по «быстрому» соединению; каждые 55 — новое соединение (лимит лампы — 60 на соединение)
+    /// Команда по «быстрому» соединению. Переоткрываем его, только когда лампа ответит
+    /// «client quota exceeded» (60 команд на соединение) или оно оборвётся: лампа пускает
+    /// всего 2–3 соединения и освобождает закрытые не сразу — частые переоткрытия её «забивали».
     private func fastSend(_ method: String, _ params: [Any]) {
         guard let host = YeelightLAN.host else { return }
-        if fast == nil || fastSent >= 55 || fast?.state == .cancelled || { if case .failed = fast?.state { return true }; return false }() {
-            fast?.cancel()
-            let c = NWConnection(host: NWEndpoint.Host(host), port: 55443, using: .tcp)
-            // ответы лампы не нужны — просто читаем и выбрасываем, чтобы не копились
-            func drain() { c.receive(minimumIncompleteLength: 1, maximumLength: 65536) { _, _, done, err in if !done && err == nil { drain() } } }
-            c.start(queue: .main)
-            drain()
-            fast = c
-            fastSent = 0
+        if fast == nil || fastBroken {
+            guard Date() > fastRetryAt else { return }
+            openFast(host)
         }
+        guard let fast, fast.state == .ready || fast.state == .preparing || fast.state == .setup else { return }
         let msg: [String: Any] = ["id": 1, "method": method, "params": params]
         guard var data = try? JSONSerialization.data(withJSONObject: msg) else { return }
         data.append(contentsOf: Array("\r\n".utf8))
-        fast?.send(content: data, completion: .contentProcessed { _ in })
-        fastSent += 1
+        fast.send(content: data, completion: .contentProcessed { _ in })
+    }
+
+    private func openFast(_ host: String) {
+        fast?.cancel()
+        fastBroken = false
+        let c = NWConnection(host: NWEndpoint.Host(host), port: 55443, using: .tcp)
+        c.stateUpdateHandler = { [weak self] st in
+            switch st {
+            case .failed, .cancelled:
+                Task { @MainActor in self?.markBroken(c) }
+            default: break
+            }
+        }
+        // ответы лампы читаем: «quota exceeded» — пора на новое соединение
+        func drain() {
+            c.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, done, err in
+                if let data, let text = String(data: data, encoding: .utf8), text.contains("quota") {
+                    Task { @MainActor in self?.markBroken(c) }
+                }
+                if done || err != nil { Task { @MainActor in self?.markBroken(c) }; return }
+                drain()
+            }
+        }
+        c.start(queue: .main)
+        drain()
+        fast = c
+    }
+
+    private func markBroken(_ c: NWConnection) {
+        guard fast === c, !fastBroken else { return }
+        fastBroken = true
+        c.cancel()
+        // даём лампе освободить место, потом откроем новое
+        fastRetryAt = Date().addingTimeInterval(0.8)
     }
 
     private func colorDistance(_ a: Int, _ b: Int) -> Int {
@@ -191,4 +231,12 @@ private final class FrameOutput: NSObject, SCStreamOutput, @unchecked Sendable {
         guard sw > 0, n > 0 else { return }
         onFrame?((sr / sw, sg / sw, sb2 / sw, sl / n))
     }
+}
+
+
+/// Следит, не остановила ли macOS запись экрана
+private final class StreamWatcher: NSObject, SCStreamDelegate, @unchecked Sendable {
+    let onStop: () -> Void
+    init(onStop: @escaping () -> Void) { self.onStop = onStop }
+    func stream(_ stream: SCStream, didStopWithError error: Error) { onStop() }
 }

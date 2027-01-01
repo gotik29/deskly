@@ -307,6 +307,21 @@ final class Yeelight: ObservableObject {
         send("bg_set_bright", [v, "smooth", 300])
     }
 
+    /// Любой цвет RGB сзади
+    func setRGB(_ rgb: Int) {
+        bgRGB = rgb; bgColorMode = true; bgFlowing = false
+        if !bgOn { bgOn = true; send("bg_set_power", ["on", "smooth", 300]) }
+        send("bg_set_rgb", [max(1, rgb), "smooth", 300])
+    }
+
+    /// Любимый цвет сзади
+    func apply(_ fav: FavoriteColor) {
+        if let k = fav.kelvin { setTemperature(k) } else if let rgb = fav.rgb { setRGB(rgb) }
+    }
+
+    /// Текущий цвет сзади как «любимый» — чтобы сохранить его в набор
+    var currentFavorite: FavoriteColor { bgColorMode ? .init(rgb: bgRGB) : .init(kelvin: bgCT) }
+
     func setColor(hue: Int) {
         let rgb = Self.rgb(hue: hue)
         bgRGB = rgb; bgColorMode = true; bgFlowing = false

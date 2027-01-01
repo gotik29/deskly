@@ -189,3 +189,106 @@ struct ScreenPicker: View {
         .help("С какого экрана задняя подсветка берёт цвета")
     }
 }
+
+
+extension Notification.Name {
+    /// Поменяли набор любимых цветов
+    static let favoritesChanged = Notification.Name("favoritesChanged")
+}
+
+/// Строка из шести любимых цветов. Правый клик по кружку — сохранить туда текущий цвет.
+struct FavoriteRow: View {
+    var whitesOnly = false
+    /// Текущий цвет устройства: выделяется в строке, его можно сохранить в набор
+    let current: FavoriteColor?
+    let pick: (FavoriteColor) -> Void
+    @State private var favs = SharedStore.favoriteColors
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("ЛЮБИМЫЕ").font(HomeStyle.caps(10)).tracking(1.4).foregroundStyle(.secondary)
+            HStack(spacing: 11) {
+                ForEach(favs.indices, id: \.self) { i in
+                    let f = favs[i]
+                    let usable = !whitesOnly || f.kelvin != nil
+                    Button { pick(f) } label: {
+                        ColorDot(color: f.color, selected: f == current, outlined: f.kelvin != nil)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!usable).opacity(usable ? 1 : 0.2)
+                    .help(usable ? "\(f.name) · правый клик — сохранить сюда текущий цвет" : "Эта лампа спереди светит только белым")
+                    .contextMenu {
+                        if let c = current {
+                            Button("Сохранить сюда текущий цвет") { set(i, c) }
+                        }
+                        Button("Вернуть стандартный") { set(i, FavoriteColor.defaults[i]) }
+                    }
+                }
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .favoritesChanged)) { _ in favs = SharedStore.favoriteColors }
+    }
+
+    private func set(_ i: Int, _ c: FavoriteColor) {
+        favs[i] = c
+        SharedStore.favoriteColors = favs
+        NotificationCenter.default.post(name: .favoritesChanged, object: nil)
+    }
+}
+
+/// Кнопка «Один цвет»: весь включённый свет — одним цветом
+struct AllColorsButton: View {
+    @EnvironmentObject private var model: HomeModel
+    @State private var show = false
+    var body: some View {
+        Button { show.toggle() } label: {
+            Label("Один цвет", systemImage: "paintpalette.fill")
+                .font(.system(size: 12, weight: .semibold)).foregroundStyle(HomeStyle.text)
+                .padding(.horizontal, 12).frame(height: 32)
+                .background(Capsule().fill(HomeStyle.offFill))
+                .overlay(Capsule().strokeBorder(HomeStyle.border, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+        .help("Сделать весь включённый свет одного цвета")
+        .popover(isPresented: $show, arrowEdge: .bottom) {
+            VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Один цвет для всего света").font(.system(size: 15, weight: .bold))
+                    Text("Включённые лампы и задняя подсветка станут одного цвета. Лампы, которые умеют только белый, примут белые оттенки.")
+                        .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+                FavoriteRow(current: nil) { model.applyToAll($0) }
+                SpectrumStrip(kind: .hue, value: nil) { model.applyToAll(.fromHue($0)) }
+                SpectrumStrip(kind: .temperature(2700...6500), value: nil) { model.applyToAll(.init(kelvin: $0)) }
+            }
+            .padding(20).frame(width: 320)
+        }
+    }
+}
+
+/// Настройка любимых цветов: шесть кружков с выбором цвета
+struct FavoriteColorsEditor: View {
+    @State private var favs = SharedStore.favoriteColors
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Шесть цветов для быстрого выбора в панели ламп и в «Один цвет». Нажмите кружок, чтобы выбрать цвет; в панели лампы правый клик по кружку сохраняет туда текущий цвет лампы.")
+                .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 14) {
+                ForEach(favs.indices, id: \.self) { i in
+                    ColorPicker("", selection: Binding(get: { favs[i].color }, set: { c in
+                        favs[i] = FavoriteColor.from(c); save()
+                    }), supportsOpacity: false)
+                    .labelsHidden()
+                    .help(favs[i].name)
+                }
+                Spacer()
+                Button("Стандартные") { favs = FavoriteColor.defaults; save() }.controlSize(.small)
+            }
+        }
+        .padding(11)
+    }
+    private func save() {
+        SharedStore.favoriteColors = favs
+        NotificationCenter.default.post(name: .favoritesChanged, object: nil)
+    }
+}

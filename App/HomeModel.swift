@@ -112,6 +112,31 @@ final class HomeModel: ObservableObject {
         }
     }
 
+    /// Любой цвет RGB (лампы с моделью hsv — пересчитываем)
+    func setRGB(_ device: Device, _ rgb: Int) {
+        if device.colorModel == "rgb" {
+            lightCommand(device, .rgb(rgb))
+        } else {
+            let c = NSColor(red: CGFloat((rgb >> 16) & 255) / 255, green: CGFloat((rgb >> 8) & 255) / 255,
+                            blue: CGFloat(rgb & 255) / 255, alpha: 1)
+            lightCommand(device, .hsv(h: Int(c.hueComponent * 360), s: max(1, Int(c.saturationComponent * 100)), v: 100))
+        }
+    }
+
+    /// Любимый цвет: белый — температурой, цвет — RGB (если лампа умеет)
+    func apply(_ fav: FavoriteColor, to device: Device) {
+        if let k = fav.kelvin, device.temperatureRange != nil { setTemperature(device, k) }
+        else if let rgb = fav.rgb, device.colorModel != nil, !device.isMonitorBar { setRGB(device, rgb) }
+    }
+
+    /// Один цвет для всего включённого света (и задней подсветки лампы на мониторе)
+    func applyToAll(_ fav: FavoriteColor) {
+        for d in info?.lights ?? [] where d.isOn && d.isOnline && !d.isMonitorBar { apply(fav, to: d) }
+        let lamp = Yeelight.shared
+        if lamp.reachable == true, lamp.bgOn { lamp.apply(fav) }
+        if let bar = info?.lights.first(where: \.isMonitorBar), bar.isOn, fav.kelvin != nil { apply(fav, to: bar) }
+    }
+
     /// Включить/выключить сразу несколько устройств (группа «Вместе с ПК»)
     func switchDevices(_ ids: [String], on: Bool) {
         if info?.devices.contains(where: { ids.contains($0.id) && $0.isMonitorBar }) == true { Yeelight.shared.setPower(on) }
