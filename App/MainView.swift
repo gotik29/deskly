@@ -220,6 +220,7 @@ struct MainView: View {
                         }
                     }
                 }
+                RemoteRgbCard()
                 if !favorites.isEmpty { block("Избранное", symbol: "star.fill", devices: favorites) }
                 ForEach(info.devicesByRoom(\.canToggle), id: \.title) { room in
                     VStack(alignment: .leading, spacing: 12) {
@@ -253,8 +254,7 @@ struct MainView: View {
             VStack(alignment: .leading, spacing: 14) {
                 if SharedStore.pcConfig.isSet { PCTile().frame(maxWidth: 360) }
                 if !model.skipYandex { NoYandexCard { section = .token } }
-                // задняя подсветка лампы на мониторе и цвета экрана — по сети, без Яндекса
-                BackLightControls().frame(maxWidth: 360, alignment: .leading)
+                RemoteRgbCard()
             }
         } else if model.loading {
             ProgressView().frame(maxWidth: .infinity).padding(.top, 60)

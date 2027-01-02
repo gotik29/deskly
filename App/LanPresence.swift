@@ -12,6 +12,10 @@ final class LanPresence: ObservableObject {
     /// Цвета экрана идут с другого компьютера: его имя и система
     @Published private(set) var remoteScreen: (host: String, os: String)?
 
+    /// Подсветка ПК на Windows, которой можно управлять отсюда
+    struct RemoteRgb: Equatable { var host: String; var mode: String; var color: Int; var devices: Int; var at: Date }
+    @Published private(set) var remoteRgb: RemoteRgb?
+
     private let port: UInt16 = 47291
     private let me = UUID().uuidString
     private var fd: Int32 = -1
@@ -60,7 +64,9 @@ final class LanPresence: ObservableObject {
         // сообщение «я транслирую» живёт 25 с — без повтора считаем, что трансляция кончилась
         Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
             Task { @MainActor in
-                guard let self, self.remoteScreen != nil, Date() > self.expiry else { return }
+                guard let self else { return }
+                if let r = self.remoteRgb, Date().timeIntervalSince(r.at) > 35 { self.remoteRgb = nil }
+                guard self.remoteScreen != nil, Date() > self.expiry else { return }
                 self.remoteScreen = nil
             }
         }
@@ -102,6 +108,10 @@ final class LanPresence: ObservableObject {
             if theirSince > since { ScreenSync.shared.stopByRemote() }
             else { send(["cmd": "stop-screen", "since": since]) }
         }
+        if let st = m["rgbState"] as? [String: Any] {
+            remoteRgb = RemoteRgb(host: host, mode: st["mode"] as? String ?? "none", color: st["color"] as? Int ?? 0,
+                                  devices: st["devices"] as? Int ?? 0, at: Date())
+        }
         if let screen = m["screen"] as? Bool {
             if screen { remoteScreen = (host, os); expiry = Date().addingTimeInterval(25) }
             else if remoteScreen?.host == host { remoteScreen = nil }
@@ -124,10 +134,64 @@ final class LanPresence: ObservableObject {
         }
     }
 
+    /// Управление подсветкой ПК: режим или цвет (ПК отвечает новым состоянием)
+    func sendRgb(mode: String? = nil, color: Int? = nil) {
+        guard let r = remoteRgb else { return }
+        var m: [String: Any] = ["cmd": "rgb", "to": r.host]
+        if let mode { m["mode"] = mode; remoteRgb?.mode = mode }
+        if let color { m["color"] = color; remoteRgb?.color = color; remoteRgb?.mode = "color" }
+        send(m)
+    }
+
     /// Подпись для интерфейса: «Цвета экрана идут с «ИМЯ» (Windows)»
     var remoteText: String? {
         guard let r = remoteScreen, !ScreenSync.shared.enabled else { return nil }
         let os = r.os == "windows" ? "Windows" : r.os == "mac" ? "Mac" : ""
         return "Сейчас цвета экрана идут с «\(r.host)»" + (os.isEmpty ? "" : " (\(os))") + ". Включите здесь — там остановится."
+    }
+}
+
+import SwiftUI
+
+/// Подсветка компьютера на Windows — управление с Mac (режим и любимые цвета)
+struct RemoteRgbCard: View {
+    @ObservedObject private var lan = LanPresence.shared
+
+    var body: some View {
+        if let r = lan.remoteRgb {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 8) {
+                    Image(systemName: "rainbow").font(.system(size: 13, weight: .semibold)).foregroundStyle(HomeStyle.coral)
+                    Text("ПОДСВЕТКА ПК").font(HomeStyle.caps(12)).tracking(1.6).foregroundStyle(HomeStyle.text.opacity(0.7))
+                    Spacer()
+                    Text("«\(r.host)»").font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                }
+                HStack(spacing: 6) {
+                    ForEach([("off", "Выкл"), ("color", "Цвет"), ("lamp", "Как лампа"), ("screen", "Экран")], id: \.0) { id, title in
+                        let sel = r.mode == id
+                        Button { lan.sendRgb(mode: id) } label: {
+                            Text(title).font(.system(size: 12, weight: .semibold)).foregroundStyle(sel ? .white : HomeStyle.text)
+                                .frame(maxWidth: .infinity).frame(height: 30)
+                                .background(Capsule().fill(sel ? HomeStyle.coral : HomeStyle.text.opacity(0.06)))
+                                .overlay(Capsule().strokeBorder(sel ? Color.clear : HomeStyle.border, lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                HStack(spacing: 9) {
+                    ForEach(SharedStore.favoriteColors.compactMap(\.rgb), id: \.self) { rgb in
+                        Button { lan.sendRgb(color: rgb) } label: {
+                            Circle().fill(Color(red: Double(rgb >> 16 & 255) / 255, green: Double(rgb >> 8 & 255) / 255, blue: Double(rgb & 255) / 255))
+                                .frame(width: 28, height: 28)
+                                .overlay(Circle().strokeBorder(r.mode == "color" && r.color == rgb ? Color.white : HomeStyle.border, lineWidth: r.mode == "color" && r.color == rgb ? 2 : 1))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            .padding(16)
+            .frame(maxWidth: 420, alignment: .leading)
+            .background(TileBackground(isOn: false, radius: 16))
+        }
     }
 }

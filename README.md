@@ -9,7 +9,7 @@
 
 **macOS** · **Windows**
 
-[**Скачать для Windows**](https://github.com/gotik29/deskly/releases/download/windows-v1.5/Deskly.exe) &nbsp;·&nbsp; [Mac — собрать из кода](#mac-установка) &nbsp;·&nbsp; [Все выпуски](https://github.com/gotik29/deskly/releases)
+[**Скачать для Windows**](https://github.com/gotik29/deskly/releases/download/windows-v1.6/Deskly.exe) &nbsp;·&nbsp; [Mac — собрать из кода](#mac-установка) &nbsp;·&nbsp; [Все выпуски](https://github.com/gotik29/deskly/releases)
 
 </div>
 
@@ -52,13 +52,13 @@
   Десятки сочетаний оформления: фон — тёмный, светлый, **стекло**, **в тон обоев**, **неон** или без фона; шрифт — тонкий, обычный, жирный, моноширинный; углы — круглые, мягкие, острые; размер и **свечение цветом ваших обоев** — виджеты сами подстраиваются под картинку рабочего стола.
 
 ### 🌈 Подсветка компьютера (Windows)
-Вентиляторы, память, материнская плата и видеокарта с подсветкой — через бесплатную [OpenRGB](https://openrgb.org): один цвет, **как лампа на мониторе** или **цвета экрана**.
+Вентиляторы, память, материнская плата и видеокарта с подсветкой — через бесплатную [OpenRGB](https://openrgb.org), плюс док-станция наушников MCHOSE: один цвет, **как лампа на мониторе** или **цвета экрана**. Управлять можно и **с Mac** — карточка «Подсветка ПК».
 
 ### 🌡 Компьютер и вентиляторы (Windows)
 Нагрузка процессора, видеокарты и памяти, сеть — сразу. Температуры, обороты и **управление скоростью вентиляторов** (тихо, баланс, максимум, авто или каждый отдельно) — вместе с бесплатной [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor).
 
 ### 🔋 Заряд беспроводных устройств (Windows)
-Сколько осталось у Bluetooth-наушников, мыши, клавиатуры, геймпада и ноутбука — на странице «Рабочее место» и в виджете.
+Сколько осталось у Bluetooth-наушников, мыши, клавиатуры, геймпада и ноутбука, а также у мышей **Ajazz** и наушников **MCHOSE** через их приёмники 2,4 ГГц — на странице «Рабочее место» и в виджете. Лишнее можно скрыть.
 
 ### ⚡️ И ещё
 - **Работает и без Умного дома Яндекса.** При первом запуске можно пропустить подключение, а в настройках — выключить Умный дом совсем: останутся рабочее место, виджеты, лампа и подсветка.
@@ -72,7 +72,7 @@
 
 Windows 10 (1809) или 11.
 
-1. Скачайте [**Deskly.exe**](https://github.com/gotik29/deskly/releases/download/windows-v1.5/Deskly.exe) — одна программа, установка не нужна.
+1. Скачайте [**Deskly.exe**](https://github.com/gotik29/deskly/releases/download/windows-v1.6/Deskly.exe) — одна программа, установка не нужна.
 2. Запустите. Windows может предупредить «неизвестный издатель» — «Подробнее» → «Выполнить в любом случае».
 3. Подключите Умный дом Яндекса (три шага на экране) — или нажмите «Пропустить».
 
@@ -142,6 +142,10 @@ Windows разрешает на экране блокировки только �
 - **Mac** (ветка `macos`): Swift, SwiftUI, WidgetKit. `App/` — приложение, `Widget/` — виджет, `Shared/` — общее. Проект Xcode генерируется из `project.yml`.
 - **Windows** (ветка [`windows`](../../tree/windows)): .NET 8, WPF, интерфейс кодом. Собирается на GitHub Actions; тег `windows-vX.Y` — выпуск.
 - Картинки устройств рисует `scripts/make-device-images.swift`.
+
+## Спасибо
+
+Протоколы заряда и подсветки разобрали авторы открытых проектов (MIT): [aj159-apex-battery-monitor](https://github.com/I-Crazy-Demon/aj159-apex-battery-monitor), [aj159-battery](https://github.com/Ahmed-Samir69/aj159-battery), [aj139-battery-tray](https://github.com/DiogoSaraiva14/aj139-battery-tray), [MCHOSE_Battery_Tray](https://github.com/BlastOff313/MCHOSE_Battery_Tray), [mchose-hub](https://github.com/spa-skyson/mchose-hub).
 
 ## Лицензия
 

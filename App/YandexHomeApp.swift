@@ -172,6 +172,7 @@ struct MenuContent: View {
                             // без Умного дома: задняя подсветка лампы на мониторе — по сети
                             BackLightControls()
                         }
+                        RemoteRgbCard()
                         if let info = model.info, !model.skipYandex {
                             summary(info)
                             scenarios(info)
