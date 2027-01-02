@@ -60,7 +60,7 @@ extension DeviceTile {
         t.bar = BarRing(front: front, back: back, backColor: color)
         t.isOn = frontOn || backOn
         func pct(_ on: Bool, _ v: Double) -> String { on ? "\(max(1, Int((v * 100).rounded())))" : "0" }
-        t.status = t.isOn ? "\(pct(frontOn, front)) · \(pct(backOn, back))%" : "Выкл"
+        t.status = t.isOn ? "\(pct(frontOn, front))% · \(pct(backOn, back))%" : "Выкл"
         return t
     }
 }
@@ -90,9 +90,11 @@ struct HomeEntry: TimelineEntry {
     /// Собирает запись виджета из состояния дома и настроек
     static func make(_ info: UserInfo?, error: String?, pickedIDs: [String]?, roomID: String?, roomName: String?,
                      lightsOnly: Bool, showSensors: Bool, showScenarios: Bool, showPC: Bool) -> HomeEntry {
-        guard let info else {
+        guard let info, !SharedStore.skipYandex else {
+            // без Умного дома (пропустили или выключили) — не просим ключ, показываем компьютер
             return HomeEntry(date: .now, title: SharedStore.appTitle, devices: [], sensors: [], scenarios: [],
-                             error: error, needsToken: SharedStore.token == nil)
+                             error: SharedStore.skipYandex ? nil : error, needsToken: SharedStore.token == nil && !SharedStore.skipYandex,
+                             pc: showPC && SharedStore.pcConfig.isSet ? (SharedStore.pcStatus ?? .unknown) : nil)
         }
         var devices: [Device]
         var title = SharedStore.appTitle

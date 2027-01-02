@@ -193,6 +193,8 @@ final class Yeelight: ObservableObject {
         retryTask?.cancel()
         // не долбим лампу: 2, 4, 8… до 30 с, пока не ответит
         retryDelay = min(30, retryDelay * 2)
+        // три неудачи подряд — роутер мог выдать лампе новый адрес: в следующий раз ищем заново
+        if retryDelay >= 16 { YeelightLAN.host = nil }
         let delay = retryDelay
         retryTask = Task {
             try? await Task.sleep(for: .seconds(delay))

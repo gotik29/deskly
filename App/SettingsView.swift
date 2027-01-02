@@ -36,11 +36,11 @@ struct SettingsView: View {
                                 Text("Проверяем…").font(.system(size: 13, weight: .medium))
                             case .updating:
                                 ProgressView().controlSize(.small)
-                                Text("Устанавливаю — приложение перезапустится").font(.system(size: 13, weight: .medium))
+                                Text("Устанавливаем — приложение перезапустится через пару минут").font(.system(size: 13, weight: .medium))
                             default:
                                 if updater.available {
                                     Image(systemName: "sparkles").foregroundStyle(HomeStyle.coral)
-                                    Text("Найдено обновление \(updater.latest ?? "")").font(.system(size: 13, weight: .semibold))
+                                    Text("Доступна версия \(updater.latest ?? "")").font(.system(size: 13, weight: .semibold))
                                 } else if updater.lastCheck != nil {
                                     Image(systemName: "checkmark.circle.fill").foregroundStyle(HomeStyle.okGreen)
                                     Text("Обновлений нет").font(.system(size: 13, weight: .medium))
@@ -50,9 +50,12 @@ struct SettingsView: View {
                             }
                             Spacer()
                             if updater.available {
-                                Button("Установить") { confirmUpdate = true }
-                                    .buttonStyle(.borderedProminent).tint(HomeStyle.coral).controlSize(.small)
-                                    .disabled(updater.state == .updating)
+                                Button { updater.update() } label: {
+                                    Text("Обновить").font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
+                                        .padding(.horizontal, 14).frame(height: 28).background(Capsule().fill(HomeStyle.coral))
+                                }
+                                .buttonStyle(.plain)
+                                .disabled(updater.state == .updating)
                             } else {
                                 Button(updater.lastCheck == nil ? "Проверить" : "Проверить снова") { Task { await updater.check() } }
                                     .controlSize(.small).disabled(updater.state == .checking)
@@ -78,14 +81,14 @@ struct SettingsView: View {
                         Text("Приложение скачает новый код с GitHub, соберётся заново (пара минут) и перезапустится.")
                     }
 
-                    section("Интерфейс", "slider.horizontal.3") {
-                        toggleRow("Умный дом Яндекса", isOn: Binding(get: { !model.skipYandex }, set: { model.skipYandex = !$0 }))
-                        Text("Выключите, если Умного дома нет: останутся компьютер, лампа на мониторе и цвета экрана.")
-                            .font(.system(size: 11)).foregroundStyle(.secondary).padding(.horizontal, 11).padding(.bottom, 10)
-                    }
-
-                    if !model.skipYandex {
-                    section("Яндекс", "person.crop.circle.fill") {
+                    // один раздел: включить/выключить Умный дом, под ним — его настройки
+                    section("Умный дом Яндекса", "house.fill") {
+                        toggleRow("Показывать Умный дом", isOn: Binding(get: { !model.skipYandex }, set: { model.skipYandex = !$0 }))
+                        if model.skipYandex {
+                            Text("Выключен: остаются компьютер, лампа на мониторе и цвета экрана.")
+                                .font(.system(size: 11)).foregroundStyle(.secondary).padding(.horizontal, 11).padding(.bottom, 10)
+                        } else {
+                            divider
                         row("Умный дом", value: model.info.map { let n = $0.devices.count; return "\(n) " + (n % 10 == 1 && n % 100 != 11 ? "устройство" : (2...4).contains(n % 10) && !(12...14).contains(n % 100) ? "устройства" : "устройств") } ?? "—")
                         divider
                         button("Сменить ключ Яндекса", symbol: "key.fill", action: openToken)
@@ -93,8 +96,10 @@ struct SettingsView: View {
                         button("Открыть Умный дом в браузере", symbol: "safari") {
                             NSWorkspace.shared.open(URL(string: "https://yandex.ru/iot")!)
                         }
+                        }
                     }
 
+                    if !model.skipYandex {
                     section("Виджет", "square.grid.2x2.fill") {
                         WidgetDevicesSettings()
                     }
@@ -113,7 +118,7 @@ struct SettingsView: View {
                         toggleRow("Цвета экрана сзади", isOn: Binding(get: { screen.enabled },
                                                                        set: { $0 ? screen.start() : screen.stop() }))
                         if let r = lan.remoteText {
-                            Text(r + ". Включите здесь — там остановится.").font(.system(size: 11)).foregroundStyle(.secondary)
+                            Text(r).font(.system(size: 11)).foregroundStyle(.secondary)
                                 .padding(.horizontal, 11).padding(.bottom, 10)
                         }
                         if ScreenSync.screens.count > 1 {
@@ -253,14 +258,19 @@ struct TokenSetupView: View {
                 if canCancel { Button("Отмена", action: done) }
                 else {
                     // у кого нет Умного дома Яндекса — приложение работает и без него
-                    Button("Пропустить — у меня нет Умного дома Яндекса") { model.skipYandex = true; done() }
+                    Button("Пропустить — без Умного дома Яндекса") { model.skipYandex = true; done() }
                         .buttonStyle(.plain).font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
                 }
                 Spacer()
                 if checking { ProgressView().controlSize(.small) }
-                Button("Подключить", action: save)
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(token.trimmingCharacters(in: .whitespaces).isEmpty || checking)
+                Button(action: save) {
+                    Text("Подключить").font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
+                        .padding(.horizontal, 16).frame(height: 32).background(Capsule().fill(HomeStyle.coral))
+                }
+                .buttonStyle(.plain)
+                .keyboardShortcut(.defaultAction)
+                .disabled(token.trimmingCharacters(in: .whitespaces).isEmpty || checking)
+                .opacity(token.trimmingCharacters(in: .whitespaces).isEmpty || checking ? 0.5 : 1)
             }
             Text("Ключ хранится только на этом Mac и даёт доступ только к Умному дому. Отозвать его можно на id.yandex.ru → «Устройства и сервисы».")
                 .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -326,8 +336,10 @@ struct PCSettings: View {
                     Text(pc.status.title).font(.system(size: 12)).foregroundStyle(.secondary)
                 }
                 .padding(.horizontal, 11).frame(height: 40)
-                Divider().padding(.leading, 11)
-                PCGroupSettings()
+                if !HomeModel.shared.skipYandex {
+                    Divider().padding(.leading, 11)
+                    PCGroupSettings()
+                }
             }
         }
     }

@@ -53,9 +53,11 @@ final class Updater: ObservableObject {
         guard let (data, resp) = try? await URLSession.shared.data(for: req) else {
             state = .failed("Не удалось проверить: нет связи с GitHub"); return
         }
-        lastCheck = .now
         guard (resp as? HTTPURLResponse)?.statusCode == 200,
-              let list = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return }
+              let list = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
+            state = .failed("GitHub временно не отвечает — попробуйте позже"); return
+        }
+        lastCheck = .now
         let mac = list.filter { r in
             let tag = r["tag_name"] as? String ?? ""
             return (tag.hasPrefix("v") || tag.hasPrefix("macos-v")) && r["draft"] as? Bool != true && r["prerelease"] as? Bool != true

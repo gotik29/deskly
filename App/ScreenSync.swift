@@ -154,11 +154,18 @@ final class ScreenSync: NSObject, ObservableObject {
 
     private func fail(_ message: String) {
         problem = message
-        enabled = false
         wanted = false
+        restartTask?.cancel()
         let s = stream
         stream = nil
         Task { try? await s?.stopCapture() }
+        // отдельное соединение с лампой закрываем — у неё всего 2–3 места
+        fast?.cancel(); fast = nil; fastBroken = false
+        if enabled, let sv = saved {
+            Yeelight.shared.applyBack(on: sv.on, bright: sv.bright, rgb: sv.colorMode ? sv.rgb : nil, kelvin: sv.colorMode ? nil : sv.ct)
+        }
+        saved = nil
+        enabled = false
     }
 
     // MARK: экран

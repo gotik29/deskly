@@ -275,13 +275,13 @@ final class PCController: ObservableObject {
             offCheck = Task { @MainActor in
                 try? await Task.sleep(for: .seconds(60))
                 guard !Task.isCancelled, self.status == .off else { return }
-                if SharedStore.pcLinkedTurnOff, !ids.isEmpty { HomeModel.shared.switchDevices(ids, on: false) }
+                if SharedStore.pcLinkedTurnOff, !ids.isEmpty, !SharedStore.skipYandex { HomeModel.shared.switchDevices(ids, on: false) }
             }
         }
         if new == .on {
             offCheck?.cancel()
             let wasReallyOff = old == .waking || (old == .off && Date().timeIntervalSince(offSince ?? .distantPast) > 30)
-            if wasReallyOff, !ids.isEmpty { HomeModel.shared.switchDevices(ids, on: true) }
+            if wasReallyOff, !ids.isEmpty, !SharedStore.skipYandex { HomeModel.shared.switchDevices(ids, on: true) }
             offSince = nil
         }
         // ПК уже был выключен, когда мы это увидели (запуск Mac, возврат домой) — считаем выключенным давно

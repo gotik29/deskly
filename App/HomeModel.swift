@@ -11,7 +11,12 @@ final class HomeModel: ObservableObject {
     @Published var hasToken: Bool
     /// Без Умного дома Яндекса: приложение работает дальше (лампа по сети, ПК, цвета экрана)
     @Published var skipYandex: Bool = SharedStore.skipYandex {
-        didSet { SharedStore.skipYandex = skipYandex }
+        didSet {
+            SharedStore.skipYandex = skipYandex
+            SharedStore.reloadWidgets()
+            // включили обратно — сразу свежие данные, не ждём следующего опроса
+            if !skipYandex { Task { await refresh() } }
+        }
     }
     /// Показывать экран подключения ключа
     var needsToken: Bool { !hasToken && !skipYandex }
@@ -57,7 +62,8 @@ final class HomeModel: ObservableObject {
     }
 
     private func refreshNow() async {
-        guard let api = SharedStore.api else { return }
+        // Умный дом выключен в настройках — облако не опрашиваем
+        guard !skipYandex, let api = SharedStore.api else { return }
         loading = true
         defer { loading = false }
         do {

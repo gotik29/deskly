@@ -218,6 +218,8 @@ enum SharedStore {
         if maxAge > 0, let date = snapshotDate, Date().timeIntervalSince(date) < maxAge, let cached = loadSnapshot() {
             return (cached, nil)
         }
+        // Умный дом выключен в настройках — виджет в облако не ходит
+        if skipYandex { return (nil, nil) }
         guard let api else { return (loadSnapshot(), "Нет ключа Яндекса — откройте приложение \(appTitle)") }
         do {
             var info = try await api.userInfo()

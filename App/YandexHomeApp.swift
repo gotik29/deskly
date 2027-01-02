@@ -155,24 +155,32 @@ struct MenuContent: View {
     private var content: some View {
                     VStack(alignment: .leading, spacing: 22) {
                         header
-                        if let info = model.info {
-                            summary(info)
-                            if SharedStore.pcConfig.isSet {
+                        // компьютер — и без Умного дома Яндекса
+                        if SharedStore.pcConfig.isSet {
                             VStack(alignment: .leading, spacing: 10) {
-                                Text("КОМПЬЮТЕР").font(HomeStyle.caps(12)).tracking(1.6).foregroundStyle(HomeStyle.text.opacity(0.7))
+                                HStack(spacing: 8) {
+                                    Image(systemName: "desktopcomputer").font(.system(size: 13, weight: .semibold)).foregroundStyle(HomeStyle.coral)
+                                    Text("КОМПЬЮТЕР").font(HomeStyle.caps(12)).tracking(1.6).foregroundStyle(HomeStyle.text.opacity(0.7))
+                                }
                                 HStack(spacing: 10) {
                                     PCTile()
-                                    PCGroupTile(info: info) { editingPCGroup = true }
+                                    if let info = model.info, !model.skipYandex { PCGroupTile(info: info) { editingPCGroup = true } }
                                 }
                             }
-                            }
+                        }
+                        if model.skipYandex || !model.hasToken {
+                            // без Умного дома: задняя подсветка лампы на мониторе — по сети
+                            BackLightControls()
+                        }
+                        if let info = model.info, !model.skipYandex {
+                            summary(info)
                             scenarios(info)
                             let fav = Set(SharedStore.favorites)
                             let favs = SharedStore.sorted(info.devices.filter { fav.contains($0.id) && $0.canToggle })
                             if !favs.isEmpty {
                                 VStack(alignment: .leading, spacing: 10) {
                                     HStack(spacing: 8) {
-                                        Image(systemName: "star.fill").font(.system(size: 15, weight: .semibold)).foregroundStyle(.yellow)
+                                        Image(systemName: "star.fill").font(.system(size: 15, weight: .semibold)).foregroundStyle(HomeStyle.coral)
                                         Text("ИЗБРАННОЕ").font(HomeStyle.caps(12)).tracking(1.6).foregroundStyle(HomeStyle.text.opacity(0.7))
                                     }
                                     TwoColumns(items: favs) { DeviceTileButton(device: $0) }
@@ -187,10 +195,10 @@ struct MenuContent: View {
                                     TwoColumns(items: section.devices) { DeviceTileButton(device: $0, neighbors: ids) }
                                 }
                             }
-                        } else if model.loading {
+                        } else if model.loading && !model.skipYandex {
                             ProgressView().frame(maxWidth: .infinity).padding(.top, 40)
                         }
-                        if let error = model.error {
+                        if let error = model.error, !model.skipYandex {
                             Label(error, systemImage: "exclamationmark.triangle.fill")
                                 .font(.caption).foregroundStyle(.orange)
                         }
@@ -212,10 +220,10 @@ struct MenuContent: View {
         HStack(alignment: .center) {
             VStack(alignment: .leading, spacing: 6) {
                 Text(Self.appTitle)
-                    .font(.system(size: 30, weight: .heavy, design: .rounded))
+                    .font(.system(size: 30, weight: .bold, design: .rounded))
                     .foregroundStyle(HomeStyle.text)
                 HStack(spacing: 6) {
-                    StatusDot(title: "ОБЛАКО", ok: model.info == nil ? nil : model.error == nil)
+                    if !model.skipYandex { StatusDot(title: "ОБЛАКО", ok: model.info == nil ? nil : model.error == nil) }
                     StatusDot(title: "СЕТЬ", ok: Yeelight.shared.reachable)
                 }
             }
@@ -232,13 +240,13 @@ struct MenuContent: View {
         let temp = info.sensors.first { $0.instance == "temperature" }
         let hum = info.sensors.first { $0.instance == "humidity" }
         HStack(spacing: 8) {
-            SummaryChip(symbol: lightsOn > 0 ? "lightbulb.fill" : "lightbulb", tint: .yellow,
+            SummaryChip(symbol: lightsOn > 0 ? "lightbulb.fill" : "lightbulb", tint: HomeStyle.coral,
                         title: "Освещение", value: lightsOn > 0 ? "Горит \(lightsOn)" : "Выключено",
                         help: lightsOn > 0 ? "Выключить весь свет" : nil,
                         action: lightsOn > 0 ? { model.allLights(false) } : nil)
             if let temp {
                 let ac = info.devices.first(where: \.isAC)
-                SummaryChip(symbol: "thermometer.medium", tint: .cyan, title: "Климат",
+                SummaryChip(symbol: "thermometer.medium", tint: HomeStyle.violet, title: "Климат",
                             value: [temp.formatted, hum?.formatted].compactMap { $0 }.joined(separator: " · "),
                             help: ac.map { "Открыть «\($0.name)»" },
                             action: ac.map { d in { LightPanel.show(deviceID: d.id) } })
@@ -255,7 +263,7 @@ struct MenuContent: View {
                     ForEach(list) { s in
                         Button { model.runScenario(s) } label: {
                             HStack(spacing: 10) {
-                                DeviceIcon(symbol: "play.fill", isOn: false, tint: .orange, size: 30)
+                                DeviceIcon(symbol: "play.fill", isOn: false, tint: HomeStyle.violet, size: 30)
                                 Text(s.name).font(.system(size: 13, weight: .semibold)).foregroundStyle(HomeStyle.offTitle)
                                     .lineLimit(2)
                                 Spacer(minLength: 0)
@@ -786,12 +794,12 @@ struct BackLightControls: View {
                 Rectangle().fill(HomeStyle.border).frame(height: 1)
                 ToggleRow(title: "Цвета экрана", help: "Подсветка повторяет цвета внешнего монитора, яркость 100 %. Пульт работает",
                           isOn: Binding(get: { screen.enabled }, set: { $0 ? screen.start() : screen.stop() }))
-                if ScreenSync.screens.count > 1 {
-                    ScreenPicker()
-                }
                 if let r = lan.remoteText {
                     Label(r, systemImage: "display.2").font(.system(size: 11, weight: .medium)).foregroundStyle(HomeStyle.violet)
                         .fixedSize(horizontal: false, vertical: true)
+                }
+                if ScreenSync.screens.count > 1 {
+                    ScreenPicker()
                 }
                 if let p = screen.problem {
                     Text(p).font(.system(size: 11)).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
@@ -803,7 +811,8 @@ struct BackLightControls: View {
         }
         .task {
             // постоянное соединение живо — состояние уже свежее, лишнее соединение не открываем
-            if !lamp.isListening { await lamp.refresh() }
+            // постоянное соединение живо или переподключается — лишнее соединение не открываем
+            if !lamp.isListening && lamp.reachable != true { await lamp.refresh() }
             level = lamp.bgOn ? Double(lamp.bgBright) : 0
         }
         .onChange(of: lamp.bgOn) { _, on in if !dragging { level = on ? Double(lamp.bgBright) : 0 } }

@@ -18,7 +18,7 @@ struct MainView: View {
         Group {
             if model.needsToken || section == .token {
                 ScrollView {
-                    TokenSetupView(done: { section = .home }, canCancel: model.hasToken)
+                    TokenSetupView(done: { section = .home }, canCancel: model.hasToken || section == .token)
                         .frame(maxWidth: 560)
                         .background(TileBackground(isOn: false, radius: 16))
                         .padding(40)
@@ -81,7 +81,7 @@ struct MainView: View {
             Spacer(minLength: 8)
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 6) {
-                    StatusDot(title: "ОБЛАКО", ok: model.info == nil ? nil : model.error == nil)
+                    if !model.skipYandex { StatusDot(title: "ОБЛАКО", ok: model.info == nil ? nil : model.error == nil) }
                     StatusDot(title: "СЕТЬ", ok: lamp.reachable)
                 }
                 item(.settings, "Настройки", "gearshape.fill")
@@ -169,8 +169,8 @@ struct MainView: View {
         HStack(alignment: .center, spacing: 12) {
             Text(title).font(.system(size: 30, weight: .bold, design: .rounded))
             Spacer()
-            if let info = model.info { summary(info) }
-            AllColorsButton()
+            if let info = model.info, !model.skipYandex { summary(info) }
+            if !model.skipYandex { AllColorsButton() }
             if model.loading { ProgressView().controlSize(.small) }
             CircleButton(symbol: "arrow.clockwise", help: "Обновить") { Task { await model.refresh() } }
         }
@@ -215,6 +215,7 @@ struct MainView: View {
                         } else {
                             LazyVGrid(columns: [GridItem(.adaptive(minimum: 240, maximum: 340), spacing: 14)], alignment: .leading, spacing: 14) {
                                 PCTile()
+                                PCGroupTile(info: info) { section = .pcGroup }
                             }
                         }
                     }
@@ -252,10 +253,8 @@ struct MainView: View {
             VStack(alignment: .leading, spacing: 14) {
                 if SharedStore.pcConfig.isSet { PCTile().frame(maxWidth: 360) }
                 if !model.skipYandex { NoYandexCard { section = .token } }
-                else if !SharedStore.pcConfig.isSet {
-                    Text("Умный дом выключен в настройках. Здесь — компьютер; лампа на мониторе и цвета экрана — в строке меню и настройках.")
-                        .font(.system(size: 13)).foregroundStyle(.secondary)
-                }
+                // задняя подсветка лампы на мониторе и цвета экрана — по сети, без Яндекса
+                BackLightControls().frame(maxWidth: 360, alignment: .leading)
             }
         } else if model.loading {
             ProgressView().frame(maxWidth: .infinity).padding(.top, 60)
@@ -359,11 +358,11 @@ struct UpdateBanner: View {
             HStack(spacing: 14) {
                 Image(systemName: "arrow.down.circle.fill").font(.system(size: 22)).foregroundStyle(HomeStyle.coral)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Вышло обновление \(SharedStore.appTitle) \(latest)")
+                    Text("Доступна версия \(latest)")
                         .font(.system(size: 14, weight: .semibold)).foregroundStyle(HomeStyle.text)
                     Group {
                         switch updater.state {
-                        case .updating: Text("Устанавливаю — приложение соберётся и перезапустится через пару минут")
+                        case .updating: Text("Устанавливаем — приложение перезапустится через пару минут")
                         case .failed(let e): Text(e).foregroundStyle(.orange)
                         default: Text("Обновить сейчас?")
                         }
@@ -382,7 +381,7 @@ struct UpdateBanner: View {
                     }
                     .buttonStyle(.plain)
                     Button { updater.update() } label: {
-                        Text("Да, обновить").font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
+                        Text("Обновить").font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
                             .padding(.horizontal, 16).frame(height: 32)
                             .background(Capsule().fill(HomeStyle.coral))
                     }

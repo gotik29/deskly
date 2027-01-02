@@ -17,6 +17,8 @@ final class LanPresence: ObservableObject {
     private var fd: Int32 = -1
     private var source: DispatchSourceRead?
     private var heartbeat: Timer?
+    /// Когда включили свою трансляцию (для спора «кто главный»: главный — кто включил позже)
+    private var since: TimeInterval = 0
     private var expiry: Date = .distantPast
     private var bag = Set<AnyCancellable>()
     private lazy var host = Host.current().localizedName ?? "Mac"
@@ -34,7 +36,12 @@ final class LanPresence: ObservableObject {
         addr.sin_port = port.bigEndian
         addr.sin_addr.s_addr = INADDR_ANY
         let ok = withUnsafePointer(to: &addr) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) } }
-        guard ok == 0 else { close(fd); fd = -1; return }
+        guard ok == 0 else {
+            close(fd); fd = -1
+            syncLog.info("LanPresence: порт 47291 занят — повторю через минуту")
+            Timer.scheduledTimer(withTimeInterval: 60, repeats: false) { [weak self] _ in Task { @MainActor in self?.start() } }
+            return
+        }
         let src = DispatchSource.makeReadSource(fileDescriptor: fd, queue: .global(qos: .utility))
         let sock = fd
         src.setEventHandler { [weak self] in
@@ -62,11 +69,16 @@ final class LanPresence: ObservableObject {
     private func screenChanged(_ on: Bool) {
         heartbeat?.invalidate(); heartbeat = nil
         if on {
-            // забираем лампу себе: остальные пусть остановятся
-            send(["cmd": "stop-screen"])
-            send(["screen": true])
+            // забираем лампу себе: остальные пусть остановятся. UDP может потерять пакет — шлём трижды
+            since = Date().timeIntervalSince1970
+            for i in 0..<3 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + Double(i) * 0.3) { [weak self] in
+                    Task { @MainActor in self?.send(["cmd": "stop-screen", "since": self?.since ?? 0]) }
+                }
+            }
+            send(["screen": true, "since": since])
             heartbeat = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
-                Task { @MainActor in self?.send(["screen": true]) }
+                Task { @MainActor in guard let self else { return }; self.send(["screen": true, "since": self.since]) }
             }
         } else {
             send(["screen": false])
@@ -79,9 +91,16 @@ final class LanPresence: ObservableObject {
         if let lamp = m["lamp"] as? String, let mine = YeelightLAN.host, !lamp.isEmpty, lamp != mine { return }
         let host = m["host"] as? String ?? "компьютер"
         let os = m["os"] as? String ?? ""
-        if m["cmd"] as? String == "stop-screen", ScreenSync.shared.enabled {
-            // другой компьютер включил цвета экрана — уступаем ему лампу (прежний цвет не возвращаем)
+        // старые версии не присылают время — считаем, что включили только что
+        let theirSince = (m["since"] as? Double) ?? Date().timeIntervalSince1970
+        if m["cmd"] as? String == "stop-screen", ScreenSync.shared.enabled, theirSince >= since {
+            // другой компьютер включил цвета экрана позже нас — уступаем ему лампу (прежний цвет не возвращаем)
             ScreenSync.shared.stopByRemote()
+        }
+        // обе трансляции идут (пакет «остановись» потерялся): уступает тот, кто включил раньше
+        if m["screen"] as? Bool == true, ScreenSync.shared.enabled, m["since"] is Double {
+            if theirSince > since { ScreenSync.shared.stopByRemote() }
+            else { send(["cmd": "stop-screen", "since": since]) }
         }
         if let screen = m["screen"] as? Bool {
             if screen { remoteScreen = (host, os); expiry = Date().addingTimeInterval(25) }
@@ -109,6 +128,6 @@ final class LanPresence: ObservableObject {
     var remoteText: String? {
         guard let r = remoteScreen, !ScreenSync.shared.enabled else { return nil }
         let os = r.os == "windows" ? "Windows" : r.os == "mac" ? "Mac" : ""
-        return "Сейчас цвета экрана идут с «\(r.host)»" + (os.isEmpty ? "" : " (\(os))")
+        return "Сейчас цвета экрана идут с «\(r.host)»" + (os.isEmpty ? "" : " (\(os))") + ". Включите здесь — там остановится."
     }
 }

@@ -9,7 +9,7 @@
 
 **macOS** · **Windows**
 
-[**Скачать для Windows**](https://github.com/gotik29/deskly/releases/download/windows-v1.4/Deskly.exe) &nbsp;·&nbsp; [Mac — собрать из кода](#mac-установка) &nbsp;·&nbsp; [Все выпуски](https://github.com/gotik29/deskly/releases)
+[**Скачать для Windows**](https://github.com/gotik29/deskly/releases/download/windows-v1.5/Deskly.exe) &nbsp;·&nbsp; [Mac — собрать из кода](#mac-установка) &nbsp;·&nbsp; [Все выпуски](https://github.com/gotik29/deskly/releases)
 
 </div>
 
@@ -72,7 +72,7 @@
 
 Windows 10 (1809) или 11.
 
-1. Скачайте [**Deskly.exe**](https://github.com/gotik29/deskly/releases/download/windows-v1.4/Deskly.exe) — одна программа, установка не нужна.
+1. Скачайте [**Deskly.exe**](https://github.com/gotik29/deskly/releases/download/windows-v1.5/Deskly.exe) — одна программа, установка не нужна.
 2. Запустите. Windows может предупредить «неизвестный издатель» — «Подробнее» → «Выполнить в любом случае».
 3. Подключите Умный дом Яндекса (три шага на экране) — или нажмите «Пропустить».
 
