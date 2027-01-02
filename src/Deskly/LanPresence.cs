@@ -60,7 +60,17 @@ public sealed class LanPresence
     void Handle(JsonObject m)
     {
         if (m["deskly"] == null || m["id"]?.ToString() is not { } id || id == me) return;
-        // другая лампа — не наше дело
+        // управление подсветкой ПК с Mac (адресуется по имени компьютера, от лампы не зависит): {"cmd":"rgb","mode":"off|color|lamp|screen","color":0xRRGGBB}
+        if (m["cmd"]?.ToString() == "rgb" && m["to"]?.ToString() is { } to && to == Environment.MachineName)
+        {
+            var r = Rgb.Shared;
+            if (m["color"] is JsonValue cv && cv.TryGetValue<int>(out var rgbc)) r.SetColor(rgbc);
+            else if (m["effect"]?.ToString() is { } fx && Rgb.Effects.Any(e => e.Id == fx)) r.SetEffect(fx);
+            else if (m["mode"]?.ToString() is { } mode && mode is "off" or "color" or "lamp" or "screen" or "effect") r.SetMode(mode);
+            App.Trace($"подсветка: команда с «{m["host"]}»");
+            SendRgbState();
+        }
+        // цвета экрана: другая лампа — не наше дело
         var lamp = m["lamp"]?.ToString() ?? "";
         var mine = Home.Shared.Settings.YeelightHost ?? "";
         if (lamp.Length > 0 && mine.Length > 0 && lamp != mine) return;
@@ -75,18 +85,10 @@ public sealed class LanPresence
         // обе трансляции идут (пакет «остановись» потерялся): уступает тот, кто включил раньше
         if (m["screen"] is JsonValue s0 && s0.TryGetValue<bool>(out var on0) && on0 && ScreenSync.Shared.Enabled && hasSince)
         {
-            if (theirSince > since) ScreenSync.Shared.Stop(byRemote: true);
+            // включили почти одновременно (часы могут расходиться) — решает id, чтобы уступил ровно один
+            var theyWin = Math.Abs(theirSince - since) < 2 ? string.CompareOrdinal(id.ToLowerInvariant(), me.ToLowerInvariant()) > 0 : theirSince > since;
+            if (theyWin) ScreenSync.Shared.Stop(byRemote: true);
             else Send(new JsonObject { ["cmd"] = "stop-screen", ["since"] = since });
-        }
-        // управление подсветкой ПК с Mac: {"cmd":"rgb","mode":"off|color|lamp|screen","color":0xRRGGBB}
-        if (m["cmd"]?.ToString() == "rgb" && m["to"]?.ToString() is { } to && to == Environment.MachineName)
-        {
-            var r = Rgb.Shared;
-            if (m["color"] is JsonValue cv && cv.TryGetValue<int>(out var rgbc)) r.SetColor(rgbc);
-            else if (m["effect"]?.ToString() is { } fx && Rgb.Effects.Any(e => e.Id == fx)) r.SetEffect(fx);
-            else if (m["mode"]?.ToString() is { } mode && mode is "off" or "color" or "lamp" or "screen" or "effect") r.SetMode(mode);
-            App.Trace($"подсветка: команда с «{host}»");
-            SendRgbState();
         }
         if (m["screen"] is JsonValue sv && sv.TryGetValue<bool>(out var screen))
         {

@@ -23,7 +23,6 @@ public static class Sensors
 
     static bool IsAdmin => new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator);
 
-    /// Включить: перезапуск себя с правами администратора в режиме установки
     /// Когда нажали «Включить датчики» (для надписи «Включаю…»); null — не ставим
     public static DateTime? InstallingSince { get; private set; }
     /// В запросе прав нажали «Нет»
@@ -34,8 +33,11 @@ public static class Sensors
         if (InstallingSince is { } s && (DateTime.Now - s).TotalSeconds < 120) return true;   // уже ставим — второй запрос не нужен
         try
         {
+            // перезапуск себя с правами администратора в режиме установки; имя пользователя — чтобы задача
+            // была его, даже если права подтвердили паролем другой учётки
             var exe = Environment.ProcessPath!;
-            Process.Start(new ProcessStartInfo(exe, "--install-sensors") { UseShellExecute = true, Verb = "runas" });
+            var user = WindowsIdentity.GetCurrent().Name;
+            Process.Start(new ProcessStartInfo(exe, $"--install-sensors \"{user}\"") { UseShellExecute = true, Verb = "runas" });
             InstallingSince = DateTime.Now; Declined = false;
             return true;
         }
@@ -43,19 +45,52 @@ public static class Sensors
     }
 
     /// Режим установки (уже с правами администратора): драйвер PawnIO, задача при входе, запуск помощника
-    public static int Install()
+    /// Папка, куда писать может только администратор: из неё помощник и запускается с повышенными правами
+    /// (exe в папке пользователя могла бы подменить любая программа и получить права администратора)
+    static string SafeDir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Deskly");
+
+    public static int Install(string? user = null)
     {
         try
         {
             if (!IsAdmin) return 2;
+            Directory.CreateDirectory(SafeDir);
             InstallPawnIO().Wait();
-            var exe = Environment.ProcessPath!;
-            Run("schtasks", $"/Create /TN \"{TaskName}\" /TR \"\\\"{exe}\\\" --sensors\" /SC ONLOGON /RL HIGHEST /F");
+            // старый помощник держит свой exe — сначала просим его выйти
+            Quit();
+            var exe = Path.Combine(SafeDir, "Deskly.exe");
+            for (int i = 0; ; i++)
+            {
+                try { File.Copy(Environment.ProcessPath!, exe, true); break; }
+                catch (IOException) when (i < 10) { Thread.Sleep(500); }
+            }
+            var create = $"/Create /TN \"{TaskName}\" /TR \"\\\"{exe}\\\" --sensors\" /SC ONLOGON /RL HIGHEST /F";
+            var me = WindowsIdentity.GetCurrent().Name;
+            // права подтвердили другой учёткой — задачу всё равно создаём для того, кто нажал «Включить»
+            var code = !string.IsNullOrEmpty(user) && !user.Equals(me, StringComparison.OrdinalIgnoreCase) && !user.Contains('"')
+                ? Run("schtasks", create + $" /RU \"{user}\" /IT") : -1;
+            if (code != 0) code = Run("schtasks", create);
+            if (code != 0) { App.Trace($"датчики: задача не создана (код {code})"); return 3; }
             Run("schtasks", $"/Run /TN \"{TaskName}\"");
             return 0;
         }
         catch (Exception e) { App.Trace("датчики: установка — " + e); return 1; }
     }
+
+    static void Quit()
+    {
+        try
+        {
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(2) };
+            http.DefaultRequestHeaders.Add(Header, "1");
+            http.GetAsync($"http://127.0.0.1:{Port}/quit").Wait(2000);
+        }
+        catch { }
+    }
+
+    /// Свой заголовок: страница в браузере не может прислать его на 127.0.0.1 без разрешения (CORS),
+    /// так что сайты не выключат помощника и не тронут вентиляторы
+    public const string Header = "X-Deskly";
 
     static async Task InstallPawnIO()
     {
@@ -66,10 +101,12 @@ public static class Sensors
         var rel = JsonNode.Parse(await http.GetStringAsync("https://api.github.com/repos/namazso/PawnIO.Setup/releases/latest"));
         var url = rel?["assets"]?.AsArray().Select(a => a?["browser_download_url"]?.ToString()).FirstOrDefault(u => u?.EndsWith("PawnIO_setup.exe") == true)
                   ?? throw new IOException("нет установщика PawnIO");
-        var file = Path.Combine(Path.GetTempPath(), "PawnIO_setup.exe");
+        // не в %TEMP%: туда может писать и обычная программа — подменить файл между загрузкой и запуском
+        var file = Path.Combine(SafeDir, "PawnIO_setup.exe");
         await File.WriteAllBytesAsync(file, await http.GetByteArrayAsync(url));
         // тихая установка; если ключи не подошли — обычный установщик
         if (Run(file, "-install -silent", 120000) != 0) Run(file, "", 300000);
+        try { File.Delete(file); } catch { }
     }
 
     static int Run(string file, string args, int timeoutMs = 30000)
@@ -85,12 +122,7 @@ public static class Sensors
     /// Выключить: убрать задачу (драйвер остаётся — он нужен и другим программам)
     public static void Disable()
     {
-        try
-        {
-            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(2) };
-            http.GetAsync($"http://127.0.0.1:{Port}/quit").Wait(2000);
-        }
-        catch { }
+        Quit();
         try { Process.Start(new ProcessStartInfo("schtasks", $"/Delete /TN \"{TaskName}\" /F") { UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Hidden }); } catch { }
     }
 
@@ -118,6 +150,11 @@ public static class Sensors
             try { ctx = listener.GetContext(); } catch { break; }
             try
             {
+                // только Deskly: со своим заголовком и не из браузера
+                if (ctx.Request.Headers[Header] == null || ctx.Request.Headers["Origin"] != null)
+                {
+                    ctx.Response.StatusCode = 403; ctx.Response.Close(); continue;
+                }
                 string body;
                 var path = ctx.Request.Url?.AbsolutePath ?? "/";
                 lock (gate)

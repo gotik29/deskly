@@ -42,13 +42,20 @@ public sealed class SysMon
 
     int subscribers;
     bool lhmGpu;
+    bool nvmlGpu;   // загрузку знает NVML — дорогой счётчик Windows не нужен
     int reading;
     /// Первый ответ LibreHardwareMonitor уже был (до него — «проверяю датчики», а не «нужна программа»)
     public bool SensorsChecked { get; private set; }
     /// Последний выбранный режим вентиляторов: quiet | balance | max | auto
     public string? FanMode { get; set; }
     System.Threading.Timer? timer;
-    static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(2) };
+    static readonly HttpClient Http = MakeHttp();
+    static HttpClient MakeHttp()
+    {
+        var h = new HttpClient { Timeout = TimeSpan.FromSeconds(2) };
+        h.DefaultRequestHeaders.Add(Deskly.Sensors.Header, "1");   // помощник датчиков отвечает только Deskly
+        return h;
+    }
     int tick;
 
     public void Subscribe()
@@ -80,7 +87,7 @@ public sealed class SysMon
             Memory();
             Network();
             // загрузку видеокарты точнее знает LibreHardwareMonitor — тогда счётчики Windows не трогаем
-            if (tick % 4 == 0 && !lhmGpu) Gpu = GpuLoad();   // дорогое чтение — раз в 4 с
+            if (tick % 4 == 0 && !lhmGpu && !nvmlGpu) Gpu = GpuLoad();   // дорогое чтение — раз в 4 с
             // датчики — раз в 2 с: LibreHardwareMonitor сама обновляет их не чаще
             // без LibreHardwareMonitor: температура и вентилятор видеокарты NVIDIA — через их системную библиотеку
             if (tick % 2 == 0 && !Sensors) Nvidia();
@@ -218,7 +225,7 @@ public sealed class SysMon
             if (!nvOk) return;
             if (nvmlDeviceGetTemperature(nvDev, 0, out var t) == 0) GpuTemp = t;
             GpuFan = nvmlDeviceGetFanSpeed(nvDev, out var f) == 0 ? (int)f : -1;
-            if (nvmlDeviceGetUtilizationRates(nvDev, out var u) == 0) { Gpu = u.Gpu; lhmGpu = true; }
+            if (nvmlDeviceGetUtilizationRates(nvDev, out var u) == 0) { Gpu = u.Gpu; nvmlGpu = true; }
         }
         catch (DllNotFoundException) { nvOk = false; }      // не NVIDIA
         catch (EntryPointNotFoundException) { nvOk = false; }

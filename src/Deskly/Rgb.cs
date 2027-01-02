@@ -131,11 +131,11 @@ public sealed class Rgb
         }
     }
 
-    void Send(Color c, int throttleMs = 0)
+    void Send(Color c, int throttleMs = 0, bool raw = false)
     {
         // док-станция MCHOSE работает и без OpenRGB
         if (!Connected && !Mchose.DockPresent) return;
-        var k = S.RgbBrightness / 100.0;
+        var k = raw ? 1 : S.RgbBrightness / 100.0;   // raw — яркость уже учтена
         var rgb = ((int)(c.R * k) << 16) | ((int)(c.G * k) << 8) | (int)(c.B * k);
         if (rgb == lastSent && pending < 0) return;
         if (throttleMs > 0 && (DateTime.Now - lastSendTime).TotalMilliseconds < throttleMs) return;
@@ -155,6 +155,9 @@ public sealed class Rgb
                 }
             }
             finally { Interlocked.Exchange(ref sending, 0); }
+            // цвет мог прийти между последней проверкой и сбросом флага — отправляем его
+            var left = pending;
+            if (left >= 0 && left != lastSent) Send(Color.FromRgb((byte)(left >> 16), (byte)(left >> 8), (byte)left), 0, raw: true);
         });
     }
 
@@ -177,19 +180,53 @@ public sealed class Rgb
     public void SetSpeed(int v) { S.RgbSpeed = Math.Clamp(v, 0, 100); S.Save(); }
 
     CancellationTokenSource? fx;
+    readonly object fxLock = new();
     bool welcome;
 
-    /// Кадры нужны в режиме «Эффект» и во время приветствия
+    /// Кадры нужны в режиме «Эффект» и во время приветствия (вызывают из разных потоков — под замком,
+    /// иначе могли запуститься два цикла кадров, и один навсегда перебивал бы выбранный цвет)
     void EnsureEffects()
     {
-        var need = (S.RgbMode == "effect" || welcome) && (Connected || Mchose.DockPresent);
-        if (need && fx == null)
+        lock (fxLock)
         {
-            fx = new CancellationTokenSource();
-            var ct = fx.Token;
-            _ = Task.Run(() => Frames(ct));
+            var need = (S.RgbMode == "effect" || welcome) && (Connected || Mchose.DockPresent);
+            if (need && fx == null)
+            {
+                fx = new CancellationTokenSource();
+                var ct = fx.Token;
+                _ = Task.Run(() => Frames(ct));
+            }
+            else if (!need && fx != null) { fx.Cancel(); fx = null; }
         }
-        else if (!need && fx != null) { fx.Cancel(); fx = null; }
+    }
+
+    /// Цикл кадров заканчивает сам — отменяем только свой токен
+    void StopFrames(CancellationToken mine)
+    {
+        lock (fxLock) { if (fx != null && fx.Token == mine) { fx.Cancel(); fx = null; } }
+    }
+
+    /// Связь с OpenRGB оборвалась посреди отправки
+    void Lost()
+    {
+        CloseSocket(); Connected = false;
+        if (!Mchose.DockPresent) ScreenSync.Shared.WantSamples(false);
+        EnsureEffects();
+        Notify();
+    }
+
+    // порядок цепочки считаем при смене списка устройств, а не каждый кадр
+    List<Device>? chain; List<Device>? chainOf;
+    List<Device> Chain()
+    {
+        var d = Devices;
+        if (chainOf != d || chain == null)
+        {
+            chain = d.Where(x => x.Leds > 0)
+                .OrderBy(x => System.Text.RegularExpressions.Regex.IsMatch(x.Name, "keyboard|mouse|клавиат|мыш|headset|mousepad", System.Text.RegularExpressions.RegexOptions.IgnoreCase) ? 1 : 0).ToList();
+            chainOf = d;
+        }
+        return chain;
     }
 
     /// Приветствие при включении: свет волной пробегает по вентиляторам и переходит в выбранный режим
@@ -212,12 +249,11 @@ public sealed class Rgb
                 if (welcome && (DateTime.Now - welcomeAt).TotalSeconds > 3.4)
                 {
                     welcome = false;
-                    if (S.RgbMode != "effect") { fx?.Cancel(); fx = null; lastSent = -1; Push(); return; }
+                    if (S.RgbMode != "effect") { StopFrames(ct); lastSent = -1; Push(); return; }
                 }
                 // все светодиоды всех устройств — одна цепочка: «по очереди» идёт от первого вентилятора к последнему
                 // сначала комплектующие (плата, вентиляторы, память), клавиатура и мышь — в конце цепочки
-                var devs = Devices.Where(d => d.Leds > 0)
-                    .OrderBy(d => System.Text.RegularExpressions.Regex.IsMatch(d.Name, "keyboard|mouse|клавиат|мыш|headset|mousepad", System.Text.RegularExpressions.RegexOptions.IgnoreCase) ? 1 : 0).ToList();
+                var devs = Chain();
                 var total = Math.Max(1, devs.Sum(d => d.Leds));
                 var frame = new Dictionary<int, int[]>();
                 var offset = 0;
@@ -227,7 +263,7 @@ public sealed class Rgb
                     frame[d.Index] = Enumerable.Range(0, d.Leds).Select(i => Pixel(t, o + i, total)).ToArray();
                     offset += d.Leds;
                 }
-                if (Connected && frame.Count > 0) await SendFrame(frame);
+                if (Connected && frame.Count > 0) await SendFrame(frame, ct);
                 // док-станция: раз в секунду — средний цвет (её команды медленнее)
                 if (Mchose.DockPresent && (DateTime.Now - dockAt).TotalSeconds >= 1)
                 {
@@ -318,13 +354,14 @@ public sealed class Rgb
     int framing;
 
     /// Кадр: свои цвета каждому светодиоду (предыдущий кадр ещё идёт — пропускаем, не копим)
-    async Task SendFrame(Dictionary<int, int[]> frame)
+    async Task SendFrame(Dictionary<int, int[]> frame, CancellationToken ct)
     {
         if (Interlocked.CompareExchange(ref framing, 1, 0) == 1) return;
         await gate.WaitAsync();
         try
         {
-            if (stream == null) return;
+            // режим сменили, пока кадр считался: опоздавший кадр эффекта не должен лечь поверх цвета
+            if (stream == null || ct.IsCancellationRequested) return;
             if (!customMode) { foreach (var d in Devices) await Write(d.Index, SetCustomMode, Array.Empty<byte>()); customMode = true; }
             var k = S.RgbBrightness / 100.0;
             foreach (var (dev, colors) in frame)
@@ -342,7 +379,7 @@ public sealed class Rgb
                 await Write(dev, UpdateLeds, payload);
             }
         }
-        catch { CloseSocket(); Connected = false; Notify(); }
+        catch { Lost(); }
         finally { gate.Release(); Interlocked.Exchange(ref framing, 0); }
     }
 
@@ -437,7 +474,7 @@ public sealed class Rgb
 
     async Task SetAll(int rgb)
     {
-        if (Mchose.DockPresent) await Mchose.SetDockColor(rgb);
+        if (Mchose.DockPresent) _ = Mchose.SetDockColor(rgb);   // док — в фоне, OpenRGB его не ждёт
         await gate.WaitAsync();
         try
         {
@@ -456,7 +493,7 @@ public sealed class Rgb
                 await Write(d.Index, UpdateLeds, payload);
             }
         }
-        catch { CloseSocket(); Connected = false; Notify(); }
+        catch { Lost(); }
         finally { gate.Release(); }
     }
 

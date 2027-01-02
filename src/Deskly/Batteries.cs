@@ -110,6 +110,7 @@ public sealed class Batteries
             catch { }
 
             // 3) мыши Ajazz и наушники MCHOSE — свои протоколы через приёмник 2,4 ГГц
+            if (subscribers > 0) Ajazz.Listen();   // приёмник AJ139 вставили позже или он замолчал после сна — переоткроем
             foreach (var i in await Ajazz.Read()) Put(found, i);
             foreach (var i in await Mchose.Read()) Put(found, i);
 

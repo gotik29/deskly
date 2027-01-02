@@ -58,7 +58,8 @@ public static class Mchose
 
     static async Task<(int Percent, bool Charging)?> Battery(HidDevice dev, bool unlock)
     {
-        var got = new TaskCompletionSource<(int, int)?>();
+        // продолжение — не внутри обработчика отчёта устройства
+        var got = new TaskCompletionSource<(int, int)?>(TaskCreationOptions.RunContinuationsAsynchronously);
         void OnInput(HidDevice d, HidInputReportReceivedEventArgs e)
         {
             var r = e.Report.Data.ToArray();
@@ -118,10 +119,15 @@ public static class Mchose
             string? id = null;
             foreach (var info in found)
             {
-                using var dev = await HidDevice.FromIdAsync(info.Id, FileAccessMode.ReadWrite);
-                if (dev != null && dev.CreateOutputReport(0).Data.Length >= 16) { id = info.Id; break; }
+                // у части интерфейсов нет отчёта 0 — это не ошибка поиска, просто не тот интерфейс
+                try
+                {
+                    using var dev = await HidDevice.FromIdAsync(info.Id, FileAccessMode.ReadWrite);
+                    if (dev != null && dev.CreateOutputReport(0).Data.Length >= 16) { id = info.Id; break; }
+                }
+                catch { }
             }
-            if (id != dockId) App.Trace(id != null ? "MCHOSE: док-станция найдена" : "MCHOSE: док-станции нет");
+            if (id != dockId) { App.Trace(id != null ? "MCHOSE: док-станция найдена" : "MCHOSE: док-станции нет"); ForgetDock(); }
             dockId = id;
         }
         catch { dockId = null; }
@@ -132,26 +138,57 @@ public static class Mchose
         var rep = dev.CreateOutputReport(0);
         var buf = new byte[rep.Data.Length];
         // [0] — номер отчёта 0, дальше кадр: AA <команда> 00 (запрос) 00 (seq) 01 (кадров) <длина> <параметры>
-        int o = buf.Length >= 64 ? 1 : 0;
+        const int o = 1;   // Data[0] в WinRT — всегда номер отчёта
         buf[o] = 0xAA; buf[o + 1] = cmd; buf[o + 2] = 0; buf[o + 3] = 0; buf[o + 4] = 1; buf[o + 5] = (byte)p.Length;
         Array.Copy(p, 0, buf, o + 6, Math.Min(p.Length, buf.Length - o - 6));
         rep.Data = buf.AsBuffer();
         await dev.SendOutputReportAsync(rep);
     }
 
-    /// Цвет дока: постоянный свет нужного цвета; чёрный — выключить подсветку
-    public static async Task SetDockColor(int rgb)
+    // док держим открытым; «вкл» и «постоянный свет» шлём только при смене — дальше один кадр цвета
+    static HidDevice? dock;
+    static bool dockOn, dockConstant;
+    static int dockPending = -1, dockSending;
+
+    static void ForgetDock() { try { dock?.Dispose(); } catch { } dock = null; dockOn = false; dockConstant = false; }
+
+    /// Цвет дока: постоянный свет нужного цвета; чёрный — выключить подсветку.
+    /// Не ждёт устройство: шлёт последний цвет в фоне, промежуточные пропускает
+    public static Task SetDockColor(int rgb)
     {
-        if (dockId == null) return;
+        if (dockId == null) return Task.CompletedTask;
+        dockPending = rgb;
+        if (Interlocked.CompareExchange(ref dockSending, 1, 0) == 1) return Task.CompletedTask;
+        _ = Task.Run(async () =>
+        {
+            while (true)
+            {
+                try
+                {
+                    int next;
+                    while ((next = Interlocked.Exchange(ref dockPending, -1)) >= 0) await SendDock(next);
+                }
+                finally { Interlocked.Exchange(ref dockSending, 0); }
+                // цвет мог прийти между последней проверкой и сбросом флага — подхватываем
+                if (dockPending < 0 || Interlocked.CompareExchange(ref dockSending, 1, 0) == 1) break;
+            }
+        });
+        return Task.CompletedTask;
+    }
+
+    static async Task SendDock(int rgb)
+    {
+        var id = dockId;
+        if (id == null) return;
         try
         {
-            using var dev = await HidDevice.FromIdAsync(dockId, FileAccessMode.ReadWrite);
-            if (dev == null) { dockId = null; return; }
-            if (rgb == 0) { await DockFrame(dev, 33, 0); return; }          // setLightSwitch: выкл
-            await DockFrame(dev, 33, 1);                                    // вкл
-            await DockFrame(dev, 35, 0);                                    // setLightMode: Constant On
-            await DockFrame(dev, 38, (byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);   // setBaseColor
+            dock ??= await HidDevice.FromIdAsync(id, FileAccessMode.ReadWrite);
+            if (dock == null) { dockId = null; return; }
+            if (rgb == 0) { await DockFrame(dock, 33, 0); dockOn = false; return; }   // setLightSwitch: выкл
+            if (!dockOn) { await DockFrame(dock, 33, 1); dockOn = true; }            // вкл
+            if (!dockConstant) { await DockFrame(dock, 35, 0); dockConstant = true; } // setLightMode: Constant On
+            await DockFrame(dock, 38, (byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);   // setBaseColor
         }
-        catch (Exception e) { App.Trace("MCHOSE док: " + e.Message); }
+        catch (Exception e) { App.Trace("MCHOSE док: " + e.Message); ForgetDock(); }   // переоткроем в следующий раз
     }
 }

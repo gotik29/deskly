@@ -20,7 +20,7 @@ public sealed class App : Application
     {
         // помощник датчиков (с правами администратора) и его установка — отдельные режимы без окон
         if (args.Contains("--sensors")) { Sensors.Host(); return; }
-        if (args.Contains("--install-sensors")) { Environment.ExitCode = Sensors.Install(); return; }
+        if (Array.IndexOf(args, "--install-sensors") is var ix and >= 0) { Environment.ExitCode = Sensors.Install(ix + 1 < args.Length ? args[ix + 1] : null); return; }
         // вторая копия не нужна — первая уже в трее
         single = new Mutex(true, "Deskly.SingleInstance", out var first);
         if (!first && args.Contains("--updated"))

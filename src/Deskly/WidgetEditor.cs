@@ -219,8 +219,10 @@ public sealed class WidgetEditor : Window
         DockPanel.SetDock(swatch, Dock.Left); row.Children.Add(swatch);
         var (hexBox, hex) = Ui.Input("#RRGGBB", "#" + cur.ToString("X6"));
         hexBox.Width = 130; hexBox.Padding = new Thickness(10, 6, 10, 6);
+        var initial = hex.Text;
         void ApplyHex()
         {
+            if (hex.Text == initial) return;   // просто зашли в поле и вышли — «По обоям» не сбрасываем
             var tx = hex.Text.Trim().TrimStart('#');
             if (tx.Length == 3) tx = string.Concat(tx.Select(ch => $"{ch}{ch}"));
             if (tx.Length == 6 && int.TryParse(tx, System.Globalization.NumberStyles.HexNumber, null, out var v))

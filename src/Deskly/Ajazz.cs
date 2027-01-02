@@ -70,7 +70,7 @@ public static class Ajazz
             {
                 using var dev = await HidDevice.FromIdAsync(info.Id, FileAccessMode.ReadWrite);
                 if (dev == null) continue;
-                var got = new TaskCompletionSource<(int, bool)?>();
+                var got = new TaskCompletionSource<(int, bool)?>(TaskCreationOptions.RunContinuationsAsynchronously);
                 void OnInput(HidDevice d, HidInputReportReceivedEventArgs e)
                 {
                     if (Parse159(e.Report.Data.ToArray()) is { } v) got.TrySetResult(v);
@@ -115,18 +115,30 @@ public static class Ajazz
     static bool aj139Charging;
     static DateTime aj139At;
     static bool listening;
+    static int generation;
+    static DateTime listenAt;
 
-    /// Начать слушать приёмник AJ139 (пока открыт виджет или страница заряда)
+    /// Начать слушать приёмник AJ139 (пока открыт виджет или страница заряда).
+    /// Повторный вызов переоткрывает приёмник, если его нет или он давно молчит (вставили позже, сон)
     public static async void Listen()
     {
-        if (listening) return;
-        listening = true;
+        if (listening)
+        {
+            var quiet = listener == null || (DateTime.Now - (aj139At > listenAt ? aj139At : listenAt)).TotalMinutes > 3;
+            if (!quiet) return;
+            StopListening();
+        }
+        listening = true; listenAt = DateTime.Now;
+        var gen = ++generation;
         try
         {
             var found = await DeviceInformation.FindAllAsync(Aqs(0xA8A5, 0x2255));
             var info = found.FirstOrDefault(i => i.Id.Contains("mi_02", StringComparison.OrdinalIgnoreCase));
+            if (gen != generation) return;   // пока искали, слушать перестали
             if (info == null) { listening = false; return; }
-            listener = await HidDevice.FromIdAsync(info.Id, FileAccessMode.Read);
+            var dev = await HidDevice.FromIdAsync(info.Id, FileAccessMode.Read);
+            if (gen != generation) { dev?.Dispose(); return; }
+            listener = dev;
             if (listener == null) { listening = false; return; }
             listener.InputReportReceived += (_, e) =>
             {
@@ -142,6 +154,7 @@ public static class Ajazz
 
     public static void StopListening()
     {
+        generation++;
         try { listener?.Dispose(); } catch { }
         listener = null; listening = false;
     }
