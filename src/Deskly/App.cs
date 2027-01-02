@@ -159,8 +159,12 @@ public sealed class App : Application
         DeviceImages.ExtractPersonal();
         // без ключа тоже: лампа на мониторе по сети, заряд, подсветка — работают без Яндекса
         home.Start();
-        LanPresence.Shared.Start();   // Deskly на других компьютерах: кто шлёт на лампу цвета экрана
-        if (home.Settings.RgbMode != "off") Rgb.Shared.Start();
+        // Deskly на других компьютерах: кто шлёт на лампу цвета экрана — только если лампа есть
+        // (иначе Windows зря спросит разрешение на сеть)
+        if (!string.IsNullOrEmpty(home.Settings.YeelightHost)) LanPresence.Shared.Start();
+        // выход из Windows: вернуть вентиляторам «авто» и подсветке прежний цвет
+        SessionEnding += (_, _) => Cleanup();
+        if (home.Settings.RgbMode != "none") Rgb.Shared.Start();
         // вышло обновление — уведомление у часов (один раз на версию), клик открывает окно с плашкой
         string? notified = null;
         Updater.Shared.Changed += () =>
@@ -213,12 +217,16 @@ public sealed class App : Application
         single?.Dispose(); single = null;
     }
 
+    /// Вернуть всё, что Deskly поменял «на время»: вентиляторы — плате, заднюю подсветку — как была
+    void Cleanup()
+    {
+        if (SysMon.Shared.ManualFans) { try { Task.Run(() => SysMon.Shared.SetAllFans(null)).Wait(2500); } catch { } }
+        if (ScreenSync.Shared.Enabled) { ScreenSync.Shared.Stop(); Thread.Sleep(300); }
+    }
+
     public void Quit()
     {
-        // вентиляторы задавали вручную — вернуть управление плате, чтобы не остались «тихими» без Deskly
-        if (SysMon.Shared.ManualFans) { try { Task.Run(() => SysMon.Shared.SetAllFans(null)).Wait(3000); } catch { } }
-        // цвета экрана — вернуть подсветку, какой она была до них
-        if (ScreenSync.Shared.Enabled) { ScreenSync.Shared.Stop(); Thread.Sleep(300); }
+        Cleanup();
         if (tray != null) { tray.Visible = false; tray.Dispose(); }
         Shutdown();
     }

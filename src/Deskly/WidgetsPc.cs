@@ -17,9 +17,12 @@ public sealed class SystemWidget : DesktopWidget
 
     protected override void OnClosedWidget() { SysMon.Shared.Changed -= QueueRender; SysMon.Shared.Unsubscribe(); }
 
-    /// Цвет по нагрузке или температуре: спокойно — акцент, много — оранжевый, опасно — красный
+    /// Цвет по нагрузке или температуре: спокойно — акцент, много — оранжевый, опасно — красный.
+    /// Пороги одинаковые во всех видах и на странице «Рабочее место».
     Color Heat(double v, double warn, double hot) =>
         v >= hot ? Color.FromRgb(0xFF, 0x45, 0x3A) : v >= warn ? Color.FromRgb(0xFF, 0x9F, 0x0A) : Accent;
+    Color CpuHeat(SysMon m) => m.CpuTemp is { } t ? Heat(t, 75, 90) : Heat(m.Cpu, 80, 95);
+    Color GpuHeat(SysMon m) => m.GpuTemp is { } t ? Heat(t, 75, 85) : Heat(m.Gpu, 85, 97);
 
     static string T(double? t) => t is { } v ? $"{v:0}°" : "";
 
@@ -56,8 +59,8 @@ public sealed class SystemWidget : DesktopWidget
     {
         var p = new StackPanel();
         var row = new StackPanel { Orientation = Orientation.Horizontal };
-        row.Children.Add(Ring("Процессор", m.Cpu, $"{m.Cpu:0}%", T(m.CpuTemp), Heat(m.CpuTemp ?? m.Cpu, m.CpuTemp != null ? 75 : 80, m.CpuTemp != null ? 88 : 95)));
-        if (m.Gpu >= 0) row.Children.Add(Ring("Видеокарта", m.Gpu, $"{m.Gpu:0}%", T(m.GpuTemp), Heat(m.GpuTemp ?? m.Gpu, m.GpuTemp != null ? 75 : 85, m.GpuTemp != null ? 85 : 97)));
+        row.Children.Add(Ring("Процессор", m.Cpu, $"{m.Cpu:0}%", T(m.CpuTemp), CpuHeat(m)));
+        if (m.Gpu >= 0) row.Children.Add(Ring("Видеокарта", m.Gpu, $"{m.Gpu:0}%", T(m.GpuTemp), GpuHeat(m)));
         row.Children.Add(Ring("Память", m.Ram, $"{m.Ram:0}%", $"{m.RamUsedGb:0.0} ГБ", Heat(m.Ram, 80, 92)));
         p.Children.Add(row);
         p.Children.Add(Footer(m));
@@ -91,8 +94,8 @@ public sealed class SystemWidget : DesktopWidget
     UIElement Bars(SysMon m)
     {
         var p = new StackPanel { Width = 280 };
-        p.Children.Add(Bar(m.CpuName, $"{m.Cpu:0}%  {T(m.CpuTemp)}".Trim(), m.Cpu, Heat(m.CpuTemp ?? m.Cpu, 75, 90)));
-        if (m.Gpu >= 0) p.Children.Add(Bar(m.GpuName, $"{m.Gpu:0}%  {T(m.GpuTemp)}".Trim(), m.Gpu, Heat(m.GpuTemp ?? m.Gpu, 75, 90)));
+        p.Children.Add(Bar(m.CpuName, $"{m.Cpu:0}%  {T(m.CpuTemp)}".Trim(), m.Cpu, CpuHeat(m)));
+        if (m.Gpu >= 0) p.Children.Add(Bar(m.GpuName, $"{m.Gpu:0}%  {T(m.GpuTemp)}".Trim(), m.Gpu, GpuHeat(m)));
         p.Children.Add(Bar("Память", $"{m.RamUsedGb:0.0} / {m.RamTotalGb:0} ГБ", m.Ram, Heat(m.Ram, 80, 92)));
         p.Children.Add(Footer(m));
         return p;
@@ -103,7 +106,8 @@ public sealed class SystemWidget : DesktopWidget
         var p = new StackPanel { Width = 300 };
         var head = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
         var gpu = Text(m.Gpu >= 0 ? $"Видеокарта {m.Gpu:0}% {T(m.GpuTemp)}" : "", 12, FontWeights.SemiBold, Dim); DockPanel.SetDock(gpu, Dock.Right); head.Children.Add(gpu);
-        head.Children.Add(Text($"Процессор {m.Cpu:0}% {T(m.CpuTemp)}", 12, FontWeights.SemiBold));
+        // подписи цветом своих линий: процессор — акцент, видеокарта — приглушённая
+        head.Children.Add(Text($"Процессор {m.Cpu:0}% {T(m.CpuTemp)}", 12, FontWeights.SemiBold, new SolidColorBrush(Accent)));
         p.Children.Add(head);
         const double W = 300, H = 90;
         var canvas = new Canvas { Width = W, Height = H };
@@ -115,7 +119,7 @@ public sealed class SystemWidget : DesktopWidget
             for (int i = 0; i < data.Length; i++) pl.Points.Add(new Point(W - (data.Length - 1 - i) * (W / 59.0), H - 4 - data[i] / 100 * (H - 8)));
             return pl;
         }
-        if (m.Gpu >= 0) canvas.Children.Add(Line(m.GpuHistory, Color.FromArgb(0x99, 0xFF, 0xFF, 0xFF), 1.5));
+        if (m.Gpu >= 0) canvas.Children.Add(Line(m.GpuHistory, ((SolidColorBrush)Dim).Color, 1.5));
         canvas.Children.Add(Line(m.CpuHistory, Accent, 2.5));
         p.Children.Add(canvas);
         var foot = new DockPanel { Margin = new Thickness(0, 8, 0, 0) };
@@ -132,11 +136,11 @@ public sealed class SystemWidget : DesktopWidget
         {
             var i = Ui.Icon(glyph, 14, new SolidColorBrush(c)); i.Margin = new Thickness(0, 0, 6, 0);
             row.Children.Add(i);
-            var t = Text(text, 15, FontWeights.SemiBold); t.Margin = new Thickness(0, 0, 18, 0);
+            var t = Text(text, 15, FontWeights.SemiBold); t.Margin = new Thickness(0, 0, row.Children.Count > 0 ? 18 : 0, 0);
             row.Children.Add(t);
         }
-        Item("\uE950", $"{m.Cpu:0}% {T(m.CpuTemp)}".Trim(), Heat(m.CpuTemp ?? m.Cpu, 75, 90));
-        if (m.Gpu >= 0) Item("\uE7F4", $"{m.Gpu:0}% {T(m.GpuTemp)}".Trim(), Heat(m.GpuTemp ?? m.Gpu, 75, 90));
+        Item("\uE950", $"{m.Cpu:0}% {T(m.CpuTemp)}".Trim(), CpuHeat(m));
+        if (m.Gpu >= 0) Item("\uE7F4", $"{m.Gpu:0}% {T(m.GpuTemp)}".Trim(), GpuHeat(m));
         Item("\uE964", $"{m.Ram:0}%", Heat(m.Ram, 80, 92));
         Item("\uE896", SysMon.Speed(m.NetDown), Accent);
         return row;
@@ -161,14 +165,16 @@ public sealed class FansWidget : DesktopWidget
         var head = new DockPanel { Margin = new Thickness(0, 0, 0, 12) };
         head.Children.Add(Text("Вентиляторы", 13, FontWeights.SemiBold));
         p.Children.Add(head);
+        if (!m.SensorsChecked) { p.Children.Add(Text("Проверяю датчики…", 13, null, Dim)); return p; }
         if (!m.Sensors)
         {
             p.Children.Add(Text("Нужна LibreHardwareMonitor", 13, FontWeights.SemiBold));
-            p.Children.Add(new TextBlock { Text = "Запустите её от администратора и включите Options → Remote Web Server. Подробнее — Deskly → Рабочее место.", TextWrapping = TextWrapping.Wrap, Foreground = Dim, FontFamily = WFont, FontSize = 11, Margin = new Thickness(0, 6, 0, 0) });
+            p.Children.Add(new TextBlock { Text = SysMon.LhmHint, TextWrapping = TextWrapping.Wrap, Foreground = Dim, FontFamily = WFont, FontSize = 11, Margin = new Thickness(0, 6, 0, 0) });
             return p;
         }
         if (m.Fans.Count == 0) p.Children.Add(Text("Датчики оборотов не найдены", 12, null, Dim));
-        foreach (var f in m.Fans.Take(Config.Style == 1 ? 3 : 8))
+        var shown = Config.Style == 1 ? 3 : 8;
+        foreach (var f in m.Fans.Take(shown))
         {
             var row = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
             var rpm = Text($"{f.Rpm} об/мин", 13, FontWeights.SemiBold); DockPanel.SetDock(rpm, Dock.Right); row.Children.Add(rpm);
@@ -176,17 +182,19 @@ public sealed class FansWidget : DesktopWidget
             row.Children.Add(Text(f.Name, 12.5, null, Dim));
             p.Children.Add(row);
         }
+        if (m.Fans.Count > shown) p.Children.Add(Text($"и ещё {m.Fans.Count - shown}", 11.5, null, Dim));
         if (Config.Style == 0 && m.Controls.Count > 0)
         {
             var modes = new UniformGrid { Columns = 4, Margin = new Thickness(0, 8, -6, 0) };
-            foreach (var (title, pct) in new (string, int?)[] { ("Тихо", 35), ("Баланс", 60), ("Макс", 100), ("Авто", null) })
+            foreach (var (id, title, pct) in SysMon.FanModes)
             {
+                var sel = (m.FanMode ?? "auto") == id;   // выбранный режим — цветом акцента
                 var b = new Border
                 {
-                    Height = 30, CornerRadius = new CornerRadius(15), Margin = new Thickness(0, 0, 6, 0), Background = Track,
-                    Child = new TextBlock { Text = title, FontSize = 11.5, FontWeight = FontWeights.SemiBold, Foreground = Fore, FontFamily = WFont, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
+                    Height = 30, CornerRadius = new CornerRadius(15), Margin = new Thickness(0, 0, 6, 0), Background = sel ? new SolidColorBrush(Accent) : Track,
+                    Child = new TextBlock { Text = title, FontSize = 11.5, FontWeight = FontWeights.SemiBold, Foreground = sel ? Brushes.White : Fore, FontFamily = WFont, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
                 };
-                modes.Children.Add(Ui.Plain(b, () => _ = m.SetAllFans(pct), pct is { } v ? $"Все вентиляторы — {v}%" : "Вернуть управление материнской плате"));
+                modes.Children.Add(Ui.Plain(b, () => _ = m.SetMode(id), pct is { } v ? $"Все вентиляторы — {v}%" : "Вернуть управление материнской плате"));
             }
             p.Children.Add(modes);
         }

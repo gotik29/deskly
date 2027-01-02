@@ -42,6 +42,11 @@ public sealed class SysMon
 
     int subscribers;
     bool lhmGpu;
+    int reading;
+    /// Первый ответ LibreHardwareMonitor уже был (до него — «проверяю датчики», а не «нужна программа»)
+    public bool SensorsChecked { get; private set; }
+    /// Последний выбранный режим вентиляторов: quiet | balance | max | auto
+    public string? FanMode { get; set; }
     System.Threading.Timer? timer;
     static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(2) };
     int tick;
@@ -54,7 +59,8 @@ public sealed class SysMon
             lastTotal = lastIdle = 0; lastNet = DateTime.MinValue;
             lock (CpuHistory) CpuHistory.Clear();
             lock (GpuHistory) GpuHistory.Clear();
-            timer = new System.Threading.Timer(_ => Sample(), null, 0, 1000);
+            CpuLoad(); Network();   // «нулевой» замер: дальше считаем разницу от него
+            timer = new System.Threading.Timer(_ => Sample(), null, 1000, 1000);
         }
     }
 
@@ -74,9 +80,10 @@ public sealed class SysMon
             Memory();
             Network();
             // загрузку видеокарты точнее знает LibreHardwareMonitor — тогда счётчики Windows не трогаем
-            if (tick % 2 == 0 && !lhmGpu) Gpu = GpuLoad();
+            if (tick % 4 == 0 && !lhmGpu) Gpu = GpuLoad();   // дорогое чтение — раз в 4 с
             // датчики — раз в 2 с: LibreHardwareMonitor сама обновляет их не чаще
-            if (tick % 2 == 0) _ = ReadSensors();
+            if (tick % 2 == 0 && Interlocked.CompareExchange(ref reading, 1, 0) == 0)
+                _ = ReadSensors().ContinueWith(_ => Interlocked.Exchange(ref reading, 0));
             tick++;
             Push(CpuHistory, Cpu);
             Push(GpuHistory, Math.Max(0, Gpu));
@@ -152,17 +159,25 @@ public sealed class SysMon
     // MARK: сеть
 
     long lastRx, lastTx; DateTime lastNet;
+    NetworkInterface[] nics = Array.Empty<NetworkInterface>();
+    DateTime nicsAt = DateTime.MinValue;
 
     void Network()
     {
         long rx = 0, tx = 0;
-        foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
+        // список адаптеров перечитываем раз в 30 с — он меняется редко
+        if ((DateTime.Now - nicsAt).TotalSeconds > 30)
         {
-            if (ni.OperationalStatus != OperationalStatus.Up || ni.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
-            var n = (ni.Name + ni.Description).ToLowerInvariant();
-            if (n.Contains("vethernet") || n.Contains("virtual") || n.Contains("hyper-v")) continue;
-            try { var s = ni.GetIPv4Statistics(); rx += s.BytesReceived; tx += s.BytesSent; } catch { }
+            nics = NetworkInterface.GetAllNetworkInterfaces().Where(ni =>
+            {
+                if (ni.OperationalStatus != OperationalStatus.Up || ni.NetworkInterfaceType == NetworkInterfaceType.Loopback) return false;
+                var n = (ni.Name + ni.Description).ToLowerInvariant();
+                return !(n.Contains("vethernet") || n.Contains("virtual") || n.Contains("hyper-v"));
+            }).ToArray();
+            nicsAt = DateTime.Now;
         }
+        foreach (var ni in nics)
+            try { var s = ni.GetIPv4Statistics(); rx += s.BytesReceived; tx += s.BytesSent; } catch { }
         var now = DateTime.Now;
         var dt = (now - lastNet).TotalSeconds;
         if (lastNet != DateTime.MinValue && dt > 0) { NetDown = Math.Max(0, (rx - lastRx) / dt); NetUp = Math.Max(0, (tx - lastTx) / dt); }
@@ -236,13 +251,13 @@ public sealed class SysMon
             Fans = fans.Where(f => f.Rpm > 0).ToList();
             Controls = controls;
             CpuName = cpuName; GpuName = gpuName;
-            Sensors = true;
+            Sensors = true; SensorsChecked = true;
         }
-        catch { Sensors = false; CpuTemp = null; GpuTemp = null; Fans = new(); Controls = new(); lhmGpu = false; }
+        catch { Sensors = false; SensorsChecked = true; CpuTemp = null; GpuTemp = null; Fans = new(); Controls = new(); lhmGpu = false; }
         Guard();
     }
 
-    readonly Dictionary<string, (int Value, DateTime At)> setAt = new();
+    readonly System.Collections.Concurrent.ConcurrentDictionary<string, (int Value, DateTime At)> setAt = new();
     /// Скорость задавали вручную — при перегреве и при выходе вернём «авто»
     public bool ManualFans { get; private set; }
 
@@ -256,10 +271,6 @@ public sealed class SysMon
             _ = SetAllFans(null);
         }
     }
-
-    static bool IsGpu(string image, string text) =>
-        image.Contains("nvidia") || image.Contains("ati") || image.Contains("gpu") ||
-        text.Contains("GeForce") || text.Contains("Radeon") || text.Contains("RTX") || text.Contains("Arc ");
 
     static string Short(string sensor, string hardware) => sensor.Replace("#", "№").Trim();
 
@@ -283,12 +294,26 @@ public sealed class SysMon
             var text = await resp.Content.ReadAsStringAsync();
             var ok = resp.IsSuccessStatusCode && !text.Contains("\"fail\"", StringComparison.OrdinalIgnoreCase);
             if (ok && percent is { } pv) setAt[controlId] = (Math.Clamp(pv, 20, 100), DateTime.Now);
-            if (ok && percent == null) setAt.Remove(controlId);
-            if (ok && percent != null) ManualFans = true;
+            if (ok && percent == null) setAt.TryRemove(controlId, out _);
+            if (ok && percent != null) { ManualFans = true; }
             App.Trace($"вентилятор {controlId} → {(percent?.ToString() ?? "авто")}: {(ok ? "ок" : text)}");
             return ok;
         }
         catch (Exception e) { App.Trace("вентилятор: " + e.Message); return false; }
+    }
+
+    public const string LhmHint = "Запустите LibreHardwareMonitor от имени администратора и включите Options → Remote Web Server → Run (порт 8085). Deskly подключится сам.";
+
+    public static readonly (string Id, string Title, int? Percent)[] FanModes =
+        { ("quiet", "Тихо", 35), ("balance", "Баланс", 60), ("max", "Макс", 100), ("auto", "Авто", null) };
+
+    /// Режим для всех вентиляторов (и запоминаем, какой выбран — чтобы подсветить кнопку)
+    public async Task SetMode(string id)
+    {
+        var mode = FanModes.FirstOrDefault(x => x.Id == id);
+        FanMode = id;
+        Ui.Post(() => Changed?.Invoke());
+        await SetAllFans(mode.Percent);
     }
 
     /// Все вентиляторы разом
@@ -296,7 +321,8 @@ public sealed class SysMon
     {
         var ok = true;
         foreach (var c in Controls.ToList()) ok &= await SetFan(c.Id, percent);
-        ManualFans = percent != null;
+        // не удалось вернуть «авто» — считаем, что скорость всё ещё ручная: сторож попробует снова
+        ManualFans = percent != null || !ok;
         return ok;
     }
 }

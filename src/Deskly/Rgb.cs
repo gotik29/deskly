@@ -27,6 +27,7 @@ public sealed class Rgb
     bool started;
     int lastSent = -1;
     int sending;
+    int pending = -1;
     bool customMode;   // в этом соединении уже перевели устройства в «пользовательский» режим
     DateTime lastSendTime;
 
@@ -111,12 +112,25 @@ public sealed class Rgb
         if (!Connected) return;
         var k = S.RgbBrightness / 100.0;
         var rgb = ((int)(c.R * k) << 16) | ((int)(c.G * k) << 8) | (int)(c.B * k);
-        if (rgb == lastSent) return;
+        if (rgb == lastSent && pending < 0) return;
         if (throttleMs > 0 && (DateTime.Now - lastSendTime).TotalMilliseconds < throttleMs) return;
-        // предыдущая отправка ещё идёт — не копим очередь (в режиме «Экран» цвета идут часто)
+        // предыдущая отправка ещё идёт — запоминаем последний цвет и отправим его следом (очередь не копим)
+        pending = rgb;
         if (Interlocked.CompareExchange(ref sending, 1, 0) == 1) return;
-        lastSent = rgb; lastSendTime = DateTime.Now;
-        _ = Task.Run(async () => { try { await SetAll(rgb); } finally { Interlocked.Exchange(ref sending, 0); } });
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                while (true)
+                {
+                    var next = Interlocked.Exchange(ref pending, -1);
+                    if (next < 0 || next == lastSent) break;
+                    lastSent = next; lastSendTime = DateTime.Now;
+                    await SetAll(next);
+                }
+            }
+            finally { Interlocked.Exchange(ref sending, 0); }
+        });
     }
 
     // MARK: протокол OpenRGB SDK (версия 0 — её понимают все версии OpenRGB)

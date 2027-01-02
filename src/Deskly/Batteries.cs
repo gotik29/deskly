@@ -23,10 +23,18 @@ public sealed class Batteries
     const string BatteryKey = "{104EA319-6EE2-4701-BD47-8DDBF425BBE5} 2";
     System.Threading.Timer? timer;
 
+    int subscribers;
+
+    /// Опрашиваем, пока открыт виджет или страница «Рабочее место»
     public void Start()
     {
-        if (timer != null) return;
-        timer = new System.Threading.Timer(_ => _ = Refresh(), null, 0, 60_000);
+        if (Interlocked.Increment(ref subscribers) == 1)
+            timer = new System.Threading.Timer(_ => _ = Refresh(), null, 0, 60_000);
+    }
+
+    public void Stop()
+    {
+        if (Interlocked.Decrement(ref subscribers) <= 0) { subscribers = 0; timer?.Dispose(); timer = null; }
     }
 
     int busy;

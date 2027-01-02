@@ -48,6 +48,7 @@ public sealed class Home
     {
         Settings.SkipYandex = !on; Settings.Save();
         if (on && HasToken) { timer.Start(); _ = Refresh(); } else if (!on) timer.Stop();
+        WidgetManager.Apply();   // виджет «Умный дом» — показать или спрятать
         WidgetManager.RefreshAll();
         Notify();
     }
@@ -69,7 +70,7 @@ public sealed class Home
 
     public async Task Refresh()
     {
-        if (!SmartHome || Api is not { } api || refreshing) return;
+        if (!SmartHome || Api is not { } api || refreshing) { if (!refreshing) manual = false; return; }
         // «загружаю» показываем, только пока данных нет — иначе лишняя перерисовка каждые 20 с
         refreshing = true; Loading = true; if (Info == null || manual) Notify();
         var before = YandexApi.LastRaw;

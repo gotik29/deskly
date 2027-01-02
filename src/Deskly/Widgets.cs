@@ -13,6 +13,7 @@ namespace Deskly;
 public sealed class HomeWidget : DesktopWidget
 {
     public HomeWidget(WidgetConfig cfg) : base(cfg) { }
+    protected override bool WantsHome => true;
 
     protected override UIElement Build()
     {
@@ -109,9 +110,9 @@ public sealed class HomeWidget : DesktopWidget
         {
             var dots = new Border
             {
-                Width = 24, Height = 14, CornerRadius = new CornerRadius(7), Background = new SolidColorBrush(Color.FromArgb(0xE6, 0x1C, 0x1C, 0x20)),
+                Width = 30, Height = 18, CornerRadius = new CornerRadius(9), Background = new SolidColorBrush(Color.FromArgb(0xE6, 0x1C, 0x1C, 0x20)),
                 BorderBrush = Track, BorderThickness = new Thickness(1),
-                Child = new TextBlock { Text = "•••", FontSize = 8, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, -2, 0, 0) },
+                Child = new TextBlock { Text = "•••", FontSize = 10, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, -2, 0, 0) },
             };
             var more = Ui.Plain(dots, () => OpenPanel(d), "Настроить");
             more.HorizontalAlignment = HorizontalAlignment.Right; more.VerticalAlignment = VerticalAlignment.Top; more.Margin = new Thickness(0, 2, -4, 0);
@@ -143,7 +144,8 @@ public sealed class ClockWidget : DesktopWidget
     void Align()
     {
         var now = DateTime.Now;
-        var ms = Config.Seconds || Config.Style == 2 ? 1000 - now.Millisecond : (60 - now.Second) * 1000 - now.Millisecond;
+        var perSecond = Config.Seconds && Config.Style is 0 or 3 || Config.Style == 2;
+        var ms = perSecond ? 1000 - now.Millisecond : (60 - now.Second) * 1000 - now.Millisecond;
         timer.Interval = TimeSpan.FromMilliseconds(Math.Max(50, ms + 15));
     }
 
@@ -156,7 +158,8 @@ public sealed class ClockWidget : DesktopWidget
         var now = DateTime.Now;
         var date = now.ToString("dddd, d MMMM", Ru);
         date = char.ToUpper(date[0]) + date[1..];
-        var light = new FontFamily("Segoe UI Variable Display Light, Segoe UI Light, Segoe UI");
+        // у вида свой шрифт, но если в настройках выбран другой — берём выбранный
+        var light = Config.Font == "regular" ? new FontFamily("Segoe UI Variable Display Light, Segoe UI Light, Segoe UI") : WFont;
         switch (Config.Style)
         {
             case 1:
@@ -177,7 +180,7 @@ public sealed class ClockWidget : DesktopWidget
                 // неон: цифры светятся цветом акцента
                 var p = new StackPanel();
                 var t = Text(now.ToString(Config.Seconds ? "HH:mm:ss" : "HH:mm"), 70, FontWeights.SemiBold, new SolidColorBrush(Accent));
-                t.FontFamily = new FontFamily("Cascadia Mono, Consolas"); t.HorizontalAlignment = HorizontalAlignment.Center;
+                t.FontFamily = Config.Font == "regular" ? new FontFamily("Cascadia Mono, Consolas") : WFont; t.HorizontalAlignment = HorizontalAlignment.Center;
                 t.Effect = new System.Windows.Media.Effects.DropShadowEffect { Color = Accent, BlurRadius = 24, ShadowDepth = 0, Opacity = 1 };
                 p.Children.Add(t);
                 var d = Text(date.ToUpper(), 12, FontWeights.Bold, Dim); d.HorizontalAlignment = HorizontalAlignment.Center; d.Margin = new Thickness(0, 4, 0, 0);
@@ -293,6 +296,12 @@ public sealed class MusicWidget : DesktopWidget
         if (bars.Length == 0) return;
         var lv = Visualizer.Shared.Levels;
         if (lv.Length == 0) return;
+        // звук пропал (плеер «играет», а тишина) — опускаем столбики
+        if ((DateTime.Now - Visualizer.Shared.LastData).TotalMilliseconds > 150)
+        {
+            foreach (var b in bars) { var st = (ScaleTransform)b.RenderTransform; st.ScaleY = Math.Max(4 / BarHeight, st.ScaleY * 0.85); }
+            return;
+        }
         // высоту меняем трансформом — без пересчёта раскладки на каждом кадре
         for (int i = 0; i < bars.Length; i++)
         {
@@ -434,7 +443,7 @@ public sealed class BatteryWidget : DesktopWidget
         Batteries.Shared.Start();
     }
 
-    protected override void OnClosedWidget() => Batteries.Shared.Changed -= QueueRender;
+    protected override void OnClosedWidget() { Batteries.Shared.Changed -= QueueRender; Batteries.Shared.Stop(); }
 
     protected override UIElement Build()
     {
@@ -448,7 +457,7 @@ public sealed class BatteryWidget : DesktopWidget
             p.Children.Add(Text(Batteries.Shared.Loaded ? "Нет устройств с данными о заряде" : "Ищу устройства…", 13, null, Dim));
             if (Batteries.Shared.Loaded)
             {
-                var hint = new TextBlock { Text = "Windows знает заряд подключённых по Bluetooth наушников, мышей, клавиатур и геймпадов.", TextWrapping = TextWrapping.Wrap, Foreground = Dim, FontFamily = Ui.Font, FontSize = 11, Margin = new Thickness(0, 6, 0, 0) };
+                var hint = new TextBlock { Text = "Windows знает заряд подключённых по Bluetooth наушников, мышей, клавиатур и геймпадов.", TextWrapping = TextWrapping.Wrap, Foreground = Dim, FontFamily = WFont, FontSize = 11, Margin = new Thickness(0, 6, 0, 0) };
                 p.Children.Add(hint);
             }
             return p;
@@ -504,6 +513,7 @@ public sealed class BatteryWidget : DesktopWidget
 /// Подсветка компьютера (OpenRGB): режим и цвет в один клик
 public sealed class RgbWidget : DesktopWidget
 {
+    protected override bool WantsHome => true;
     public RgbWidget(WidgetConfig cfg) : base(cfg)
     {
         Rgb.Shared.Changed += QueueRender;
@@ -531,11 +541,18 @@ public sealed class RgbWidget : DesktopWidget
             {
                 Height = 30, CornerRadius = new CornerRadius(15), Margin = new Thickness(0, 0, 6, 0),
                 Background = sel ? new SolidColorBrush(Accent) : Track,
-                Child = new TextBlock { Text = title, FontSize = 11.5, FontWeight = FontWeights.SemiBold, Foreground = sel ? Brushes.White : Fore, FontFamily = Ui.Font, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
+                Child = new TextBlock { Text = title, FontSize = 11.5, FontWeight = FontWeights.SemiBold, Foreground = sel ? Brushes.White : Fore, FontFamily = WFont, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
+                Opacity = r.Connected ? 1 : 0.4,
             };
             modes.Children.Add(Ui.Plain(b, () => r.SetMode(id)));
         }
         p.Children.Add(modes);
+        // без OpenRGB кнопки ничего не сделают — говорим, что нужно
+        if (!r.Connected)
+        {
+            p.Children.Add(new TextBlock { Text = "Запустите OpenRGB и включите SDK Server — Deskly подключится сам.", TextWrapping = TextWrapping.Wrap, Foreground = Dim, FontFamily = WFont, FontSize = 11, Margin = new Thickness(0, 0, 0, 8) });
+            return p;
+        }
         var dots = Ui.Favorites(s.FavoriteColors, c => { r.SetColor(Palette.ToRgb(c)); }, 28, null, 8);
         p.Children.Add(dots);
         return p;

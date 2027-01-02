@@ -20,7 +20,7 @@ public sealed partial class MainWindow
         Batteries.Shared.Changed += OnChanged; Batteries.Shared.Start();
         Media.Shared.Changed += OnChanged; Media.Shared.Start();
         Rgb.Shared.Changed += OnChanged; Rgb.Shared.Start();
-        Closed += (_, _) => { Batteries.Shared.Changed -= OnChanged; Media.Shared.Changed -= OnChanged; Rgb.Shared.Changed -= OnChanged; };
+        Closed += (_, _) => { Batteries.Shared.Changed -= OnChanged; Batteries.Shared.Stop(); Media.Shared.Changed -= OnChanged; Rgb.Shared.Changed -= OnChanged; };
     }
 
     static StackPanel Page(string title, string? subtitle = null)
@@ -95,7 +95,8 @@ public sealed partial class MainWindow
     /// Раз в секунду обновляем только карточку «Компьютер», а не всю страницу
     void OnSysMon()
     {
-        if (pcHost == null || section != "desk" || Mouse.Captured != null) return;
+        // под мышью не перестраиваем — иначе пропадают подсказки и подсветка кнопок
+        if (pcHost == null || section != "desk" || Mouse.Captured != null || pcHost.IsMouseOver) return;
         pcHost.Content = PcCard();
     }
 
@@ -127,17 +128,20 @@ public sealed partial class MainWindow
             return st;
         }
         Color Heat(double v, double warn, double hot) => v >= hot ? Color.FromRgb(0xFF, 0x45, 0x3A) : v >= warn ? Color.FromRgb(0xFF, 0x9F, 0x0A) : Palette.Coral;
+        Color CpuHeat() => m.CpuTemp is { } t ? Heat(t, 75, 90) : Heat(m.Cpu, 80, 95);
+        Color GpuHeat() => m.GpuTemp is { } t ? Heat(t, 75, 85) : Heat(m.Gpu, 85, 97);
         string T(double? t) => t is { } x ? $" · {x:0}°" : "";
-        s.Children.Add(Row(m.CpuName, $"{m.Cpu:0}%{T(m.CpuTemp)}", m.Cpu, Heat(m.CpuTemp ?? m.Cpu, 75, 90)));
-        if (m.Gpu >= 0) s.Children.Add(Row(m.GpuName, $"{m.Gpu:0}%{T(m.GpuTemp)}", m.Gpu, Heat(m.GpuTemp ?? m.Gpu, 75, 90)));
+        s.Children.Add(Row(m.CpuName, $"{m.Cpu:0}%{T(m.CpuTemp)}", m.Cpu, CpuHeat()));
+        if (m.Gpu >= 0) s.Children.Add(Row(m.GpuName, $"{m.Gpu:0}%{T(m.GpuTemp)}", m.Gpu, GpuHeat()));
         s.Children.Add(Row("Память", $"{m.RamUsedGb:0.0} из {m.RamTotalGb:0} ГБ", m.Ram, Heat(m.Ram, 80, 92)));
         var net = Ui.Label($"Сеть  ↓ {SysMon.Speed(m.NetDown)}   ↑ {SysMon.Speed(m.NetUp)}", 12.5, null, Ui.Secondary);
         s.Children.Add(net);
 
         var fc = Ui.Caps("Вентиляторы"); fc.Margin = new Thickness(0, 20, 0, 10); s.Children.Add(fc);
+        if (!m.SensorsChecked) { s.Children.Add(Ui.Label("Проверяю датчики…", 13, null, Ui.Secondary)); return Card(s); }
         if (!m.Sensors)
         {
-            s.Children.Add(Ui.Wrap("Температуры и вентиляторы — через бесплатную LibreHardwareMonitor: запустите её от имени администратора и включите Options → Remote Web Server → Run (порт 8085). Deskly подключится сам.", 12.5));
+            s.Children.Add(Ui.Wrap("Температуры и вентиляторы — через бесплатную LibreHardwareMonitor. " + SysMon.LhmHint, 12.5));
             var dl = Ui.Pill("Скачать LibreHardwareMonitor", () => Open("https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/releases"), false, "\uE896", 34);
             dl.HorizontalAlignment = HorizontalAlignment.Left; dl.Margin = new Thickness(0, 12, 0, 0);
             s.Children.Add(dl);
@@ -155,12 +159,14 @@ public sealed partial class MainWindow
         {
             var sc = Ui.Caps("Скорость"); sc.Margin = new Thickness(0, 14, 0, 10); s.Children.Add(sc);
             var modes = new UniformGrid { Columns = 4, Margin = new Thickness(0, 0, -8, 12) };
-            foreach (var (title, pct) in new (string, int?)[] { ("Тихо", 35), ("Баланс", 60), ("Макс", 100), ("Авто", null) })
+            foreach (var (id, title, pct) in SysMon.FanModes)
             {
-                var b = new Border { Height = 34, CornerRadius = new CornerRadius(17), Margin = new Thickness(0, 0, 8, 0), Background = Ui.Fill, BorderBrush = Ui.Border, BorderThickness = new Thickness(1),
-                    Child = Ui.Label(title, 12.5, FontWeights.SemiBold) };
+                var sel = (m.FanMode ?? "auto") == id;
+                var b = new Border { Height = 34, CornerRadius = new CornerRadius(17), Margin = new Thickness(0, 0, 8, 0),
+                    Background = sel ? Ui.Coral : Ui.Fill, BorderBrush = sel ? Brushes.Transparent : Ui.Border, BorderThickness = new Thickness(1),
+                    Child = Ui.Label(title, 12.5, FontWeights.SemiBold, sel ? Brushes.White : Ui.Text) };
                 ((TextBlock)b.Child).HorizontalAlignment = HorizontalAlignment.Center;
-                modes.Children.Add(Ui.Plain(b, () => _ = m.SetAllFans(pct), pct is { } p ? $"Все вентиляторы — {p}%" : "Вернуть управление материнской плате"));
+                modes.Children.Add(Ui.Plain(b, () => { _ = m.SetMode(id); pcHost!.Content = PcCard(); }, pct is { } p ? $"Все вентиляторы — {p}%" : "Вернуть управление материнской плате"));
             }
             s.Children.Add(modes);
             foreach (var c in m.Controls)
@@ -169,7 +175,7 @@ public sealed partial class MainWindow
                 var v = Ui.Label($"{c.Percent}%", 12.5, FontWeights.SemiBold); v.Width = 44; v.TextAlignment = TextAlignment.Right; DockPanel.SetDock(v, Dock.Right); d.Children.Add(v);
                 var name = Ui.Label(c.Name, 12.5, null, Ui.Secondary); name.Width = 120; DockPanel.SetDock(name, Dock.Left); d.Children.Add(name);
                 var id = c.Id;
-                d.Children.Add(Ui.BrightnessBar(c.Percent, Palette.Coral, x => _ = m.SetFan(id, Math.Max(20, x)), 8, x => v.Text = $"{Math.Max(20, x)}%"));
+                d.Children.Add(Ui.BrightnessBar(c.Percent, Palette.Coral, x => { m.FanMode = "custom"; _ = m.SetFan(id, Math.Max(20, x)); }, 8, x => v.Text = $"{Math.Max(20, x)}%"));
                 s.Children.Add(d);
             }
             s.Children.Add(Ui.Wrap("Ниже 20% не опускаем — чтобы охлаждение не остановилось. «Авто» возвращает управление материнской плате.", 11.5));
@@ -419,6 +425,11 @@ public sealed partial class MainWindow
         var tl = Ui.Label(WidgetManager.Title(cfg.Kind), 16, FontWeights.SemiBold); tl.Margin = new Thickness(10, 0, 0, 0); title.Children.Add(tl);
         head.Children.Add(title);
         s.Children.Add(head);
+        if (cfg.Kind == "home" && !home.SmartHome)
+        {
+            var hid = Ui.Wrap("Скрыт — Умный дом выключен в настройках.", 12, Ui.Warning); hid.Margin = new Thickness(0, -6, 0, 12);
+            s.Children.Add(hid);
+        }
 
         UIElement Line(string label, UIElement right)
         {
@@ -439,11 +450,18 @@ public sealed partial class MainWindow
             cfg.Corners, v => { cfg.Corners = v; Apply(); }, 170)));
         if (cfg.Theme != "clear")
         {
-            var op = Ui.BrightnessBar(cfg.Opacity * 100, Palette.Coral, v => { cfg.Opacity = Math.Clamp(v, 10, 100) / 100.0; Apply(); }, 6);
+            var lbl = Ui.Label($"Плотность фона · {Math.Round(cfg.Opacity * 100)}%", 13, FontWeights.Medium);
+            var op = Ui.BrightnessBar(cfg.Opacity * 100, Palette.Coral, v => { cfg.Opacity = Math.Clamp(v, 10, 100) / 100.0; Apply(); }, 6,
+                v => lbl.Text = $"Плотность фона · {Math.Clamp(v, 10, 100)}%");
             op.Width = 170;
-            s.Children.Add(Line($"Плотность фона · {Math.Round(cfg.Opacity * 100)}%", op));
+            var d2 = new DockPanel { Margin = new Thickness(0, 0, 0, 12) };
+            op.VerticalAlignment = VerticalAlignment.Center;
+            DockPanel.SetDock(op, Dock.Right); d2.Children.Add(op); d2.Children.Add(lbl);
+            s.Children.Add(d2);
         }
-        s.Children.Add(Line("Свечение", Ui.Switch(cfg.Glow, v => { cfg.Glow = v; Apply(); })));
+        // у «неона» свечение есть всегда, у «без фона» — никогда: переключатель там не нужен
+        if (cfg.Theme is not ("neon" or "clear"))
+            s.Children.Add(Line("Свечение", Ui.Switch(cfg.Glow, v => { cfg.Glow = v; Apply(); })));
 
         // цвет: из обоев или свой
         var colors = new StackPanel { Orientation = Orientation.Horizontal };

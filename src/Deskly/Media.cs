@@ -160,7 +160,9 @@ public sealed class Visualizer
             capture = new WasapiLoopbackCapture(dev);
             capture.DataAvailable += OnData;
             // устройство выдернули — перезапускаем захват на новом
-            capture.RecordingStopped += (_, _) => Ui.Post(() => { StopCapture(); Update(); });
+            // только своё событие: запоздалая остановка прошлого захвата не должна убить текущий
+            var c = capture;
+            c.RecordingStopped += (_, _) => Ui.Post(() => { if (capture == c) { StopCapture(); Update(); } });
             capture.StartRecording();
             // переключили колонки на наушники — раз в 3 с проверяем устройство по умолчанию
             watch ??= new System.Threading.Timer(_ => CheckDevice(), null, 3000, 3000);
@@ -189,8 +191,12 @@ public sealed class Visualizer
         smooth = new float[smooth.Length];
     }
 
+    /// Когда пришёл последний звук — в тишине столбики плавно опускаются
+    public DateTime LastData { get; private set; }
+
     void OnData(object? sender, WaveInEventArgs e)
     {
+        LastData = DateTime.Now;
         var c = capture;
         if (c == null) return;
         var fmt = c.WaveFormat;

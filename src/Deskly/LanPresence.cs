@@ -21,6 +21,8 @@ public sealed class LanPresence
     UdpClient? udp;
     DateTime expiry;
     System.Threading.Timer? heartbeat, sweep;
+    /// Когда включили свою трансляцию (спор «кто главный»: главный — кто включил позже)
+    double since;
 
     public void Start()
     {
@@ -51,7 +53,7 @@ public sealed class LanPresence
                 if (m != null) Ui.Post(() => Handle(m));
             }
             catch (ObjectDisposedException) { return; }
-            catch { }
+            catch { await Task.Delay(500); }   // сокет сбоит — не крутимся вхолостую
         }
     }
 
@@ -64,8 +66,18 @@ public sealed class LanPresence
         if (lamp.Length > 0 && mine.Length > 0 && lamp != mine) return;
         var host = m["host"]?.ToString() ?? "компьютер";
         var os = m["os"]?.ToString() ?? "";
-        // другой компьютер включил цвета экрана — уступаем ему лампу (прежний цвет не возвращаем)
-        if (m["cmd"]?.ToString() == "stop-screen" && ScreenSync.Shared.Enabled) ScreenSync.Shared.Stop(byRemote: true);
+        // старые версии не присылают время — считаем, что включили только что
+        double now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0;
+        var hasSince = m["since"] is JsonValue sj && sj.TryGetValue<double>(out _);
+        var theirSince = hasSince ? m["since"]!.GetValue<double>() : now;
+        // другой компьютер включил цвета экрана позже нас — уступаем ему лампу (прежний цвет не возвращаем)
+        if (m["cmd"]?.ToString() == "stop-screen" && ScreenSync.Shared.Enabled && theirSince >= since) ScreenSync.Shared.Stop(byRemote: true);
+        // обе трансляции идут (пакет «остановись» потерялся): уступает тот, кто включил раньше
+        if (m["screen"] is JsonValue s0 && s0.TryGetValue<bool>(out var on0) && on0 && ScreenSync.Shared.Enabled && hasSince)
+        {
+            if (theirSince > since) ScreenSync.Shared.Stop(byRemote: true);
+            else Send(new JsonObject { ["cmd"] = "stop-screen", ["since"] = since });
+        }
         if (m["screen"] is JsonValue sv && sv.TryGetValue<bool>(out var screen))
         {
             if (screen) { RemoteScreen = (host, os); expiry = DateTime.Now.AddSeconds(25); }
@@ -80,9 +92,11 @@ public sealed class LanPresence
         heartbeat?.Dispose(); heartbeat = null;
         if (on)
         {
-            Send(new JsonObject { ["cmd"] = "stop-screen" });
-            Send(new JsonObject { ["screen"] = true });
-            heartbeat = new System.Threading.Timer(_ => Send(new JsonObject { ["screen"] = true }), null, 10000, 10000);
+            since = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0;
+            // UDP может потерять пакет — «остановись» шлём трижды
+            _ = Task.Run(async () => { for (int i = 0; i < 3; i++) { Send(new JsonObject { ["cmd"] = "stop-screen", ["since"] = since }); await Task.Delay(300); } });
+            Send(new JsonObject { ["screen"] = true, ["since"] = since });
+            heartbeat = new System.Threading.Timer(_ => Send(new JsonObject { ["screen"] = true, ["since"] = since }), null, 10000, 10000);
         }
         else Send(new JsonObject { ["screen"] = false });
     }

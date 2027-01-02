@@ -43,12 +43,16 @@ public abstract class DesktopWidget : Window
         MouseRightButtonUp += (_, e) => { Menu(); e.Handled = true; };
         Loaded += (_, _) => SendToBottom();
         Activated += (_, _) => SendToBottom();
-        home.Changed += QueueRender;
+        // изменения дома нужны только виджетам, которые его показывают
+        if (WantsHome) home.Changed += QueueRender;
         Wallpaper.Changed += QueueRender;
-        Closed += (_, _) => { home.Changed -= QueueRender; Wallpaper.Changed -= QueueRender; OnClosedWidget(); };
+        Closed += (_, _) => { if (WantsHome) home.Changed -= QueueRender; Wallpaper.Changed -= QueueRender; OnClosedWidget(); };
     }
 
     protected virtual void OnClosedWidget() { }
+
+    /// Перерисовываться при изменениях Умного дома и лампы
+    protected virtual bool WantsHome => false;
 
     /// Закрывать виджет может только WidgetManager (Alt+F4 по виджету — не убирает его насовсем)
     public bool AllowClose { get; set; }
@@ -154,10 +158,14 @@ public abstract class DesktopWidget : Window
         var neon = Config.Theme == "neon";
         var glow = new Border { CornerRadius = new CornerRadius(Radius), Background = bg, IsHitTestVisible = false };
         if ((Config.Glow || neon) && Config.Theme != "clear")
+        {
             glow.Effect = new System.Windows.Media.Effects.DropShadowEffect
             {
                 Color = ac, BlurRadius = neon ? 42 : 30, ShadowDepth = 0, Opacity = neon ? 0.9 : 0.55, RenderingBias = System.Windows.Media.Effects.RenderingBias.Performance,
             };
+            // размытие считаем один раз и храним картинкой — при смене содержимого оно не пересчитывается
+            glow.CacheMode = new BitmapCache();
+        }
         Brush border = Config.Theme switch
         {
             "clear" => Brushes.Transparent,

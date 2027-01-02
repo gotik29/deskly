@@ -54,7 +54,14 @@ public sealed class ScreenSync
     public void WantSamples(bool want) { rgbWants = want; EnsureLoop(); }
 
     /// Снимаем экран, пока цвета нужны лампе или подсветке компьютера
+    readonly object loopLock = new();
+
     void EnsureLoop()
+    {
+        lock (loopLock) EnsureLoopLocked();
+    }
+
+    void EnsureLoopLocked()
     {
         var need = Enabled || rgbWants;
         if (need && run == null)
@@ -86,6 +93,7 @@ public sealed class ScreenSync
         if (Lamp.BgBright != 100) Lamp.SetBackBright(100);
         sentRgb = -1;
         EnsureLoop();
+        LanPresence.Shared.Start();
         LanPresence.Shared.ScreenChanged(true);   // сказать Deskly на других компьютерах — пусть уступят лампу
         Home.Shared.NotifyUi();
     }
@@ -146,7 +154,7 @@ public sealed class ScreenSync
             }
             // ~3 снимка в секунду хватает (лампе цвет уходит не чаще раза в 1,3 с); лампа пропала
             // или экран не снимается — реже, чтобы не тратить процессор впустую
-            var pause = grabFails > 0 ? 1500 : rgbWants ? 200 : !Lamp.Reachable ? 1500 : 330;
+            var pause = grabFails > 0 ? 1500 : rgbWants ? 330 : !Lamp.Reachable ? 1500 : 330;
             try { await Task.Delay(pause, ct); } catch { return; }
         }
     }
