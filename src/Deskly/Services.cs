@@ -103,6 +103,11 @@ public sealed class Settings
     public string RgbMode { get; set; } = "none";
     public int RgbColor { get; set; } = 0x8B5CF6;
     public int RgbBrightness { get; set; } = 100;
+    /// Эффект подсветки: rainbow | wave | breath | flow | fire | neon
+    public string RgbEffect { get; set; } = "wave";
+    public int RgbSpeed { get; set; } = 50;
+    /// Красивое включение: волна света при запуске компьютера (вместе с Deskly)
+    public bool RgbStartup { get; set; } = true;
     public string RgbHost { get; set; } = "127.0.0.1";
     /// Устройства, которые не показывать в «Заряде» (телефоны, чужие наушники…)
     public List<string> HiddenBatteries { get; set; } = new();

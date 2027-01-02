@@ -259,8 +259,8 @@ public sealed partial class MainWindow
             s.Children.Add(row);
             return Card(s);
         }
-        var modes = new UniformGrid { Columns = 4, Margin = new Thickness(0, 0, -8, 0) };
-        foreach (var (id, title) in new[] { ("off", "Выкл"), ("color", "Цвет"), ("lamp", "Как лампа"), ("screen", "Экран") })
+        var modes = new UniformGrid { Columns = 5, Margin = new Thickness(0, 0, -8, 0) };
+        foreach (var (id, title) in new[] { ("off", "Выкл"), ("color", "Цвет"), ("effect", "Эффект"), ("lamp", "Лампа"), ("screen", "Экран") })
         {
             var sel = set.RgbMode == id;
             var b = new Border
@@ -278,10 +278,33 @@ public sealed partial class MainWindow
             "lamp" => "Подсветка повторяет заднюю часть лампы на мониторе.",
             "screen" => "Подсветка повторяет цвета экрана — как фоновая подсветка за монитором.",
             "off" => "Подсветка выключена.",
+            "effect" => "Эффект рисует Deskly — одинаково и синхронно на всех устройствах.",
             "none" => "Deskly пока не трогает подсветку — эффекты OpenRGB работают как есть. Выберите режим.",
             _ => "Один цвет на всех устройствах.",
         };
         var h = Ui.Wrap(hint, 12); h.Margin = new Thickness(0, 10, 0, 0); s.Children.Add(h);
+        if (set.RgbMode == "effect")
+        {
+            // эффекты: волна, радуга, дыхание, переливы, огонь, неон — и скорость
+            var fx = new WrapPanel { Margin = new Thickness(0, 14, 0, 0) };
+            foreach (var (id, title) in Rgb.Effects)
+            {
+                var sel = set.RgbEffect == id;
+                var b = new Border { Height = 32, Padding = new Thickness(14, 0, 14, 0), CornerRadius = new CornerRadius(16), Margin = new Thickness(0, 0, 8, 8),
+                    Background = sel ? Ui.Violet : Ui.Fill, BorderBrush = sel ? Brushes.Transparent : Ui.Border, BorderThickness = new Thickness(1),
+                    Child = Ui.Label(title, 12.5, FontWeights.SemiBold, sel ? Brushes.White : Ui.Text) };
+                fx.Children.Add(Ui.Plain(b, () => { r.SetEffect(id); Render(); }));
+            }
+            s.Children.Add(fx);
+            s.Children.Add(Section("Скорость", Ui.BrightnessBar(set.RgbSpeed, Palette.Violet, v => r.SetSpeed(v), 8)));
+        }
+        var boot = new DockPanel { Margin = new Thickness(0, 16, 0, 0) };
+        var bsw = Ui.Switch(set.RgbStartup, v => { set.RgbStartup = v; set.Save(); Render(); }); DockPanel.SetDock(bsw, Dock.Right); boot.Children.Add(bsw);
+        var bt = new StackPanel();
+        bt.Children.Add(Ui.Label("Красиво при включении", 13.5, FontWeights.SemiBold));
+        bt.Children.Add(Ui.Label("Волна света по вентиляторам при запуске компьютера", 11.5, null, Ui.Secondary));
+        boot.Children.Add(bt);
+        s.Children.Add(boot);
         s.Children.Add(Section("Любимые", Ui.Favorites(set.FavoriteColors, c => { r.SetColor(Palette.ToRgb(c)); Render(); }, 32, () => FavoriteEditor.Open(this), 8)));
         s.Children.Add(Section("Цвет", Ui.Spectrum(true, c => { r.SetColor(Palette.ToRgb(c)); Render(); }, null, 32, false,
             set.RgbMode == "color" ? Ui.HuePosition(Palette.FromRgb(set.RgbColor)) : null)));

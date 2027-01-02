@@ -83,7 +83,8 @@ public sealed class LanPresence
         {
             var r = Rgb.Shared;
             if (m["color"] is JsonValue cv && cv.TryGetValue<int>(out var rgbc)) r.SetColor(rgbc);
-            else if (m["mode"]?.ToString() is { } mode && mode is "off" or "color" or "lamp" or "screen") r.SetMode(mode);
+            else if (m["effect"]?.ToString() is { } fx && Rgb.Effects.Any(e => e.Id == fx)) r.SetEffect(fx);
+            else if (m["mode"]?.ToString() is { } mode && mode is "off" or "color" or "lamp" or "screen" or "effect") r.SetMode(mode);
             App.Trace($"подсветка: команда с «{host}»");
             SendRgbState();
         }
@@ -142,7 +143,7 @@ public sealed class LanPresence
         {
             ["rgbState"] = new JsonObject
             {
-                ["mode"] = s.RgbMode, ["color"] = s.RgbColor,
+                ["mode"] = s.RgbMode, ["color"] = s.RgbColor, ["effect"] = s.RgbEffect,
                 ["devices"] = r.Devices.Count + (Mchose.DockPresent ? 1 : 0),
             },
         });

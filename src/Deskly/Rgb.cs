@@ -29,6 +29,8 @@ public sealed class Rgb
     int sending;
     int pending = -1;
     bool customMode;   // в этом соединении уже перевели устройства в «пользовательский» режим
+    int pings;
+    DateTime startupUntil = DateTime.MinValue;
     DateTime lastSendTime;
 
     public void Start()
@@ -38,13 +40,21 @@ public sealed class Rgb
         Home.Shared.Lamp.Changed += () => { if (S.RgbMode == "lamp") Push(); };
         ScreenSync.Shared.Sampled += c => { if (S.RgbMode == "screen") Send(c, throttleMs: 150); };
         _ = Task.Run(Loop);
+        // красивое включение: при запуске Deskly (вместе с компьютером) — волна света, потом выбранный режим
+        if (S.RgbStartup && S.RgbMode != "none") startupUntil = DateTime.Now.AddSeconds(12);
         _ = Mchose.FindDock().ContinueWith(_ => { if (Mchose.DockPresent) { lastSent = -1; Push(); Notify(); } });
     }
 
     CancellationTokenSource wake = new();
 
     /// «Подключить» — попробовать сразу, не дожидаясь паузы
-    public void Reconnect() { Start(); wake.Cancel(); }
+    public void Reconnect()
+    {
+        Start();
+        // уже подключены — переподключаемся полностью, чтобы заново прочитать светодиоды (после Resize в OpenRGB)
+        if (Connected) Disconnect();
+        wake.Cancel();
+    }
 
     async Task Loop()
     {
@@ -58,7 +68,8 @@ public sealed class Rgb
                     delay = 5;
                     lastSent = -1;   // OpenRGB после перезапуска ставит свой профиль — наш цвет отправляем заново
                     ScreenSync.Shared.WantSamples(S.RgbMode == "screen");
-                    Push();
+                    if (DateTime.Now < startupUntil) { startupUntil = DateTime.MinValue; PlayWelcome(); }
+                    else Push();
                 }
                 else delay = Math.Min(60, delay * 2);
             }
@@ -74,6 +85,7 @@ public sealed class Rgb
     public void SetMode(string mode)
     {
         S.RgbMode = mode; S.Save();
+        EnsureEffects();
         // снимаем экран, только если есть куда слать цвет
         ScreenSync.Shared.WantSamples(mode == "screen" && Connected);
         lastSent = -1;
@@ -84,7 +96,7 @@ public sealed class Rgb
     public void SetColor(int rgb)
     {
         S.RgbColor = rgb;
-        if (S.RgbMode is "none" or "off" or "lamp" or "screen") { S.RgbMode = "color"; ScreenSync.Shared.WantSamples(false); }
+        if (S.RgbMode is "none" or "off" or "lamp" or "screen" or "effect") { S.RgbMode = "color"; ScreenSync.Shared.WantSamples(false); EnsureEffects(); }
         S.Save();
         lastSent = -1;
         Push();
@@ -112,6 +124,7 @@ public sealed class Rgb
                 Send(l.Reachable && l.BgOn ? l.BgColor : Colors.Black);
                 break;
             case "screen": break;   // цвета приходят от ScreenSync.Sampled
+            case "effect": EnsureEffects(); break;
             default: break;         // «не управлять» — эффекты OpenRGB не трогаем
         }
     }
@@ -143,6 +156,162 @@ public sealed class Rgb
         });
     }
 
+    // MARK: эффекты — рисует сам Deskly, ~30 кадров в секунду, одинаково на всех устройствах
+
+    public static readonly (string Id, string Title)[] Effects =
+        { ("wave", "Волна"), ("rainbow", "Радуга"), ("breath", "Дыхание"), ("flow", "Переливы"), ("fire", "Огонь"), ("neon", "Неон") };
+
+    public void SetEffect(string id)
+    {
+        S.RgbEffect = id; S.RgbMode = "effect"; S.Save();
+        ScreenSync.Shared.WantSamples(false);
+        EnsureEffects();
+        Notify();
+    }
+
+    public void SetSpeed(int v) { S.RgbSpeed = Math.Clamp(v, 0, 100); S.Save(); }
+
+    CancellationTokenSource? fx;
+    bool welcome;
+
+    /// Кадры нужны в режиме «Эффект» и во время приветствия
+    void EnsureEffects()
+    {
+        var need = (S.RgbMode == "effect" || welcome) && (Connected || Mchose.DockPresent);
+        if (need && fx == null)
+        {
+            fx = new CancellationTokenSource();
+            var ct = fx.Token;
+            _ = Task.Run(() => Frames(ct));
+        }
+        else if (!need && fx != null) { fx.Cancel(); fx = null; }
+    }
+
+    /// Приветствие при включении: свет волной пробегает по вентиляторам и переходит в выбранный режим
+    void PlayWelcome()
+    {
+        welcome = true; welcomeAt = DateTime.Now;
+        EnsureEffects();
+    }
+    DateTime welcomeAt;
+
+    async Task Frames(CancellationToken ct)
+    {
+        var start = DateTime.Now;
+        DateTime dockAt = DateTime.MinValue;
+        while (!ct.IsCancellationRequested)
+        {
+            var t = (DateTime.Now - start).TotalSeconds;
+            try
+            {
+                if (welcome && (DateTime.Now - welcomeAt).TotalSeconds > 3.2)
+                {
+                    welcome = false;
+                    if (S.RgbMode != "effect") { fx?.Cancel(); fx = null; lastSent = -1; Push(); return; }
+                }
+                var frame = Devices.Where(d => d.Leds > 0).ToDictionary(d => d.Index, d => Enumerable.Range(0, d.Leds).Select(i => Pixel(t, i, d.Leds)).ToArray());
+                if (Connected && frame.Count > 0) await SendFrame(frame);
+                // док-станция: раз в секунду — средний цвет (её команды медленнее)
+                if (Mchose.DockPresent && (DateTime.Now - dockAt).TotalSeconds >= 1)
+                {
+                    dockAt = DateTime.Now;
+                    await Mchose.SetDockColor(Scale(Pixel(t, 0, 1)));
+                }
+            }
+            catch { }
+            try { await Task.Delay(33, ct); } catch { return; }
+        }
+    }
+
+    int Scale(int rgb)
+    {
+        var k = S.RgbBrightness / 100.0;
+        return ((int)(((rgb >> 16) & 255) * k) << 16) | ((int)(((rgb >> 8) & 255) * k) << 8) | (int)((rgb & 255) * k);
+    }
+
+    static int ToInt(Color c) => (c.R << 16) | (c.G << 8) | c.B;
+    static int Mix(int a, int b, double k)
+    {
+        k = Math.Clamp(k, 0, 1);
+        int M(int sh) => (int)(((a >> sh) & 255) * (1 - k) + ((b >> sh) & 255) * k);
+        return (M(16) << 16) | (M(8) << 8) | M(0);
+    }
+    static int Dim(int c, double k) => Mix(0, c, k);
+
+    /// Цвет светодиода i из n в момент t
+    int Pixel(double t, int i, int n)
+    {
+        var sp = 0.25 + S.RgbSpeed / 50.0;           // скорость 0.25…2.25
+        var pos = n <= 1 ? 0 : i / (double)(n - 1);
+        if (welcome)
+        {
+            // приветствие: белая волна заполняет всё, затем переходит в цвет акцента
+            var p = (DateTime.Now - welcomeAt).TotalSeconds;
+            var front = p / 1.6;
+            if (pos > front) return 0;
+            var white = 0xFFFFFF;
+            var target = S.RgbMode == "color" ? S.RgbColor : Palette.ToRgb(Palette.Coral);
+            var fade = Math.Clamp((p - 1.6) / 1.4, 0, 1);
+            return Mix(Dim(white, Math.Clamp((front - pos) * 4, 0.2, 1)), target, fade);
+        }
+        switch (S.RgbEffect)
+        {
+            case "rainbow": return ToInt(Palette.FromHsv(t * 36 * sp, 1, 1));
+            case "breath":
+            {
+                var s = Math.Sin(t * Math.PI / 2 * sp);
+                return Dim(S.RgbColor, 0.12 + 0.88 * s * s);
+            }
+            case "flow":
+            {
+                var favs = S.FavoriteColors.Count > 0 ? S.FavoriteColors : new List<int> { 0x8B5CF6, 0xFF6B4A };
+                var x = t * 0.35 * sp + pos * 0.6;
+                var k = (int)Math.Floor(x);
+                return Mix(favs[((k % favs.Count) + favs.Count) % favs.Count], favs[(((k + 1) % favs.Count) + favs.Count) % favs.Count], x - k);
+            }
+            case "fire":
+            {
+                var flick = 0.55 + 0.25 * Math.Sin(i * 1.7 + t * 9 * sp) + 0.2 * Math.Sin(i * 0.9 + t * 13 * sp);
+                return Mix(0xFF2A00, 0xFFA000, Math.Clamp(flick, 0, 1) * 0.8) is var c ? Dim(c, Math.Clamp(flick + 0.2, 0.3, 1)) : 0;
+            }
+            case "neon":
+                return Mix(Palette.ToRgb(Palette.Coral), Palette.ToRgb(Palette.Violet), 0.5 + 0.5 * Math.Sin(pos * Math.PI * 2 + t * 2 * sp));
+            default: // wave — радуга бежит по светодиодам
+                return ToInt(Palette.FromHsv(t * 60 * sp + pos * 360 * 1.2, 1, 1));
+        }
+    }
+
+    int framing;
+
+    /// Кадр: свои цвета каждому светодиоду (предыдущий кадр ещё идёт — пропускаем, не копим)
+    async Task SendFrame(Dictionary<int, int[]> frame)
+    {
+        if (Interlocked.CompareExchange(ref framing, 1, 0) == 1) return;
+        await gate.WaitAsync();
+        try
+        {
+            if (stream == null) return;
+            if (!customMode) { foreach (var d in Devices) await Write(d.Index, SetCustomMode, Array.Empty<byte>()); customMode = true; }
+            var k = S.RgbBrightness / 100.0;
+            foreach (var (dev, colors) in frame)
+            {
+                var payload = new byte[4 + 2 + 4 * colors.Length];
+                BitConverter.GetBytes(payload.Length).CopyTo(payload, 0);
+                BitConverter.GetBytes((ushort)colors.Length).CopyTo(payload, 4);
+                for (int i = 0; i < colors.Length; i++)
+                {
+                    var c = colors[i];
+                    payload[6 + i * 4] = (byte)(((c >> 16) & 255) * k);
+                    payload[7 + i * 4] = (byte)(((c >> 8) & 255) * k);
+                    payload[8 + i * 4] = (byte)((c & 255) * k);
+                }
+                await Write(dev, UpdateLeds, payload);
+            }
+        }
+        catch { CloseSocket(); Connected = false; Notify(); }
+        finally { gate.Release(); Interlocked.Exchange(ref framing, 0); }
+    }
+
     // MARK: протокол OpenRGB SDK (версия 0 — её понимают все версии OpenRGB)
 
     const int SetClientName = 50, RequestCount = 0, RequestData = 1, UpdateLeds = 1050, SetCustomMode = 1100;
@@ -169,6 +338,7 @@ public sealed class Rgb
             }
             customMode = false;
             Devices = list; Connected = true; Problem = null;
+            _ = Task.Run(EnsureEffects);
             App.Trace($"OpenRGB: подключено, устройств {list.Count}");
             Notify();
             return true;
@@ -196,6 +366,24 @@ public sealed class Rgb
             var (_, _, data) = await Read(RequestCount);
             var count = BitConverter.ToInt32(data, 0);
             if (count != Devices.Count) { CloseSocket(); return false; }   // подключили новое — перечитаем
+            // раз в минуту сверяем число светодиодов: его меняют Resize зон в OpenRGB
+            if (++pings % 4 == 0)
+            {
+                var list = new List<Device>();
+                for (int i = 0; i < count; i++)
+                {
+                    await Write(i, RequestData, Array.Empty<byte>());
+                    var (_, _, d) = await Read(RequestData);
+                    var (name, leds) = ParseController(d);
+                    list.Add(new Device(i, name, leds));
+                }
+                if (list.Select(x => x.Leds).SequenceEqual(Devices.Select(x => x.Leds)) == false)
+                {
+                    Devices = list; lastSent = -1;
+                    App.Trace("OpenRGB: изменилось число светодиодов — применяю заново");
+                    _ = Task.Run(() => { Push(); Notify(); });
+                }
+            }
             return true;
         }
         catch { return false; }
@@ -207,6 +395,7 @@ public sealed class Rgb
         ScreenSync.Shared.WantSamples(false);
         CloseSocket();
         Connected = false;
+        EnsureEffects();
         Notify();
     }
 
