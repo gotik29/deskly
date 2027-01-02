@@ -13,7 +13,8 @@ public sealed class Rgb
 {
     public static Rgb Shared { get; } = new();
 
-    public sealed record Device(int Index, string Name, int Leds);
+    public sealed record Zone(string Name, int Start, int Count);
+    public sealed record Device(int Index, string Name, int Leds, List<Zone> Zones);
 
     public bool Connected { get; private set; }
     public List<Device> Devices { get; private set; } = new();
@@ -97,8 +98,8 @@ public sealed class Rgb
     {
         S.RgbColor = rgb;
         // дыхание и заполнение — одного цвета: меняем цвет, эффект оставляем
-        var colorEffect = S.RgbMode == "effect" && S.RgbEffect is "breath" or "fill";
-        if (!colorEffect && S.RgbMode is "none" or "off" or "lamp" or "screen" or "effect") { S.RgbMode = "color"; ScreenSync.Shared.WantSamples(false); EnsureEffects(); }
+        var colorEffect = S.RgbMode == "effect" && S.RgbEffect is "breath" or "fill" or "spin";
+        if (!colorEffect && S.RgbMode is "none" or "off" or "lamp" or "screen" or "effect" or "custom") { S.RgbMode = "color"; ScreenSync.Shared.WantSamples(false); EnsureEffects(); }
         S.Save();
         lastSent = -1;
         Push();
@@ -127,6 +128,7 @@ public sealed class Rgb
                 break;
             case "screen": break;   // цвета приходят от ScreenSync.Sampled
             case "effect": EnsureEffects(); break;
+            case "custom": frameKey = 0; EnsureEffects(); break;   // «Свой» — кадр по вентиляторам
             default: break;         // «не управлять» — эффекты OpenRGB не трогаем
         }
     }
@@ -164,7 +166,7 @@ public sealed class Rgb
     // MARK: эффекты — рисует сам Deskly, ~30 кадров в секунду, одинаково на всех устройствах
 
     public static readonly (string Id, string Title)[] Effects =
-        { ("fill", "Заполнение"), ("wave", "Волна"), ("rainbow", "Радуга"), ("breath", "Дыхание"), ("flow", "Переливы"), ("fire", "Огонь"), ("neon", "Неон") };
+        { ("fill", "Заполнение"), ("wave", "Волна"), ("rainbow", "Радуга"), ("breath", "Дыхание"), ("flow", "Переливы"), ("fire", "Огонь"), ("neon", "Неон"), ("spin", "Вихрь") };
 
     public void SetEffect(string id)
     {
@@ -189,7 +191,7 @@ public sealed class Rgb
     {
         lock (fxLock)
         {
-            var need = (S.RgbMode == "effect" || welcome) && (Connected || Mchose.DockPresent);
+            var need = (S.RgbMode is "effect" or "custom" || welcome || Identifying) && (Connected || Mchose.DockPresent);
             if (need && fx == null)
             {
                 fx = new CancellationTokenSource();
@@ -249,30 +251,24 @@ public sealed class Rgb
                 if (welcome && (DateTime.Now - welcomeAt).TotalSeconds > 3.4)
                 {
                     welcome = false;
-                    if (S.RgbMode != "effect") { StopFrames(ct); lastSent = -1; Push(); return; }
+                    frameKey = 0;
+                    if (S.RgbMode is not ("effect" or "custom")) { StopFrames(ct); lastSent = -1; Push(); return; }
                 }
-                // все светодиоды всех устройств — одна цепочка: «по очереди» идёт от первого вентилятора к последнему
-                // сначала комплектующие (плата, вентиляторы, память), клавиатура и мышь — в конце цепочки
-                var devs = Chain();
-                var total = Math.Max(1, devs.Sum(d => d.Leds));
-                var frame = new Dictionary<int, int[]>();
-                var offset = 0;
-                foreach (var d in devs)
-                {
-                    var o = offset;
-                    frame[d.Index] = Enumerable.Range(0, d.Leds).Select(i => Pixel(t, o + i, total)).ToArray();
-                    offset += d.Leds;
-                }
-                if (Connected && frame.Count > 0) await SendFrame(frame, ct);
+                var frame = BuildFrame(t);
+                // «Свой» без анимации: шлём, только когда кадр изменился
+                var still = S.RgbMode == "custom" && !welcome && !Identifying;
+                var key = FrameKey(frame);
+                if (Connected && frame.Count > 0 && (!still || key != frameKey || !customMode)) { frameKey = key; await SendFrame(frame, ct); }
                 // док-станция: раз в секунду — средний цвет (её команды медленнее)
                 if (Mchose.DockPresent && (DateTime.Now - dockAt).TotalSeconds >= 1)
                 {
                     dockAt = DateTime.Now;
-                    await Mchose.SetDockColor(Scale(Pixel(t, 0, 1)));
+                    await Mchose.SetDockColor(Scale(S.RgbMode == "custom" && !welcome ? CustomRest() : Pixel(t, 0, 0)));
                 }
             }
             catch { }
-            try { await Task.Delay(33, ct); } catch { return; }
+            var idle = S.RgbMode == "custom" && !welcome && !Identifying;
+            try { await Task.Delay(idle ? 250 : 33, ct); } catch { return; }
         }
     }
 
@@ -291,11 +287,11 @@ public sealed class Rgb
     }
     static int Dim(int c, double k) => Mix(0, c, k);
 
-    /// Цвет светодиода i из n в момент t
-    int Pixel(double t, int i, int n)
+    /// Цвет светодиода в момент t: pos — место на пути эффекта (0…1), i — номер (для мерцания),
+    /// ang — угол на кольце вентилятора (0…1) или -1, если светодиод не на вентиляторе
+    int Pixel(double t, double pos, int i, double ang = -1)
     {
         var sp = 0.25 + S.RgbSpeed / 50.0;           // скорость 0.25…2.25
-        var pos = n <= 1 ? 0 : i / (double)(n - 1);
         if (welcome)
         {
             // приветствие: светодиоды загораются по очереди — вентилятор за вентилятором, —
@@ -327,6 +323,14 @@ public sealed class Rgb
                 return Dim(c, 1 - (ph - 0.8) / 0.2);
             }
             case "rainbow": return ToInt(Palette.FromHsv(t * 36 * sp, 1, 1));
+            case "spin":
+            {
+                // вихрь: по кольцу каждого вентилятора бежит огонёк с хвостом; вне вентиляторов — по цепочке
+                var x = ang >= 0 ? ang - t * 0.9 * sp : pos * 4 - t * sp;
+                var d = x - Math.Floor(x);                              // 0…1 позади «головы»
+                var v = Math.Exp(-d * 5);
+                return Mix(Dim(S.RgbColor, 0.08 + 0.92 * v), 0xFFFFFF, Math.Max(0, v - 0.75) * 2);
+            }
             case "breath":
             {
                 var s = Math.Sin(t * Math.PI / 2 * sp);
@@ -352,6 +356,136 @@ public sealed class Rgb
     }
 
     int framing;
+
+    // MARK: вентиляторы в корпусе (редактор подсветки)
+
+    public static readonly (string Id, string Title)[] Places =
+        { ("front", "Спереди"), ("top", "Сверху"), ("rear", "Сзади"), ("side", "Сбоку"), ("bottom", "Снизу") };
+
+    /// Центр вентилятора на схеме корпуса (0…1): x — от задней стенки к передней, y — сверху вниз
+    public static (double X, double Y) FanCenter(string place, int i, int n)
+    {
+        double k(double a, double b) => n <= 1 ? (a + b) / 2 : a + (b - a) * i / (n - 1);
+        return place switch
+        {
+            "top" => (k(0.30, 0.78), 0.09),
+            "front" => (0.92, k(0.22, 0.80)),
+            "rear" => (0.08, k(0.24, 0.40)),
+            "bottom" => (k(0.34, 0.74), 0.92),
+            _ => (k(0.40, 0.66), n > 2 ? k(0.40, 0.66) : 0.52),   // сбоку — на стекле
+        };
+    }
+
+    /// Место на пути эффекта для точки схемы
+    double FlowPos(double x, double y) => S.RgbFlow switch
+    {
+        "up" => 1 - y,
+        "round" => (Math.Atan2(y - 0.5, x - 0.5) / (2 * Math.PI) + 1) % 1,
+        _ => 1 - x,   // air: спереди (x=1) назад
+    };
+
+    /// Светодиоды вентилятора: (устройство, первый светодиод, сколько); null — не подключён
+    public (Device Dev, int Start, int Count)? FanLeds(RgbGroup g, int fan)
+    {
+        var dev = Devices.FirstOrDefault(d => d.Name == g.Device);
+        if (dev == null || g.Fans <= 0) return null;
+        var zone = dev.Zones.FirstOrDefault(z => z.Name == g.Zone) ?? new Zone("", 0, dev.Leds);
+        var per = g.PerFan > 0 ? g.PerFan : Math.Max(1, (zone.Count - g.Start) / g.Fans);
+        var slot = g.Reverse ? g.Fans - 1 - fan : fan;
+        var start = zone.Start + g.Start + slot * per;
+        var count = Math.Min(per, dev.Leds - start);
+        return count > 0 ? (dev, start, count) : null;
+    }
+
+    /// Цвет k-го светодиода из n на вентиляторе (и для железа, и для предпросмотра в редакторе)
+    public int FanLed(double t, RgbGroup g, int gi, int fan, int k, int n)
+    {
+        if (Identifying)
+            return identifyGroup == g && (identifyFan < 0 || identifyFan == fan) ? ((int)(t * 4) % 2 == 0 ? 0xFFFFFF : 0x303030) : 0x101010;
+        var (x, y) = FanCenter(g.Place, fan, g.Fans);
+        var ang = n <= 0 ? 0 : k / (double)n;
+        // светодиоды — по кольцу радиусом ~0.05 схемы: волна плавно проходит через вентилятор
+        var px = x + 0.05 * Math.Cos(ang * 2 * Math.PI); var py = y + 0.05 * Math.Sin(ang * 2 * Math.PI);
+        if (welcome) return Pixel(t, FlowPos(px, py), gi * 97 + fan * 31 + k, ang);   // приветствие — по корпусу
+        switch (S.RgbMode)
+        {
+            case "custom": return g.ColorOf(fan, S.RgbColor);
+            case "effect": return Pixel(t, S.RgbFlow == "chain" ? ChainPos(g, fan, k) : FlowPos(px, py), gi * 97 + fan * 31 + k, ang);
+            case "color": return S.RgbColor;
+            case "lamp": { var l = Home.Shared.Lamp; return l.Reachable && l.BgOn ? ToInt(l.BgColor) : 0; }
+            case "screen": return lastSent >= 0 ? lastSent : 0;
+            case "off": return 0;
+            default: return 0x3A3A3A;
+        }
+    }
+
+    double ChainPos(RgbGroup g, int fan, int k)
+    {
+        if (FanLeds(g, fan) is not { } m) return 0;
+        var devs = Chain(); var total = Math.Max(1, devs.Sum(d => d.Leds)); var off = 0;
+        foreach (var d in devs) { if (d == m.Dev) break; off += d.Leds; }
+        return (off + m.Start + k) / (double)Math.Max(1, total - 1);
+    }
+
+    int CustomRest() => S.RgbRest == -1 ? S.RgbColor : S.RgbRest;
+
+    /// Кадр для всех устройств: вентиляторы из редактора — по их месту в корпусе, остальное — цепочкой
+    Dictionary<int, int[]> BuildFrame(double t)
+    {
+        var devs = Chain();
+        var total = Math.Max(1, devs.Sum(d => d.Leds));
+        var frame = new Dictionary<int, int[]>();
+        var offset = 0;
+        var rest = S.RgbMode == "custom" && !welcome ? CustomRest() : -1;
+        foreach (var d in devs)
+        {
+            var arr = new int[d.Leds];
+            for (int i = 0; i < d.Leds; i++)
+                arr[i] = Identifying ? 0x101010 : rest >= 0 ? rest : Pixel(t, total <= 1 ? 0 : (offset + i) / (double)(total - 1), offset + i);
+            frame[d.Index] = arr;
+            offset += d.Leds;
+        }
+        var groups = S.RgbGroups;
+        for (int gi = 0; gi < groups.Count; gi++)
+        {
+            var g = groups[gi];
+            for (int f = 0; f < g.Fans; f++)
+            {
+                if (FanLeds(g, f) is not { } m || !frame.TryGetValue(m.Dev.Index, out var arr)) continue;
+                for (int k = 0; k < m.Count; k++) arr[m.Start + k] = FanLed(t, g, gi, f, k, m.Count);
+            }
+        }
+        return frame;
+    }
+
+    int frameKey;
+    static int FrameKey(Dictionary<int, int[]> f)
+    {
+        var h = new HashCode();
+        foreach (var (k, v) in f) { h.Add(k); foreach (var c in v) h.Add(c); }
+        return h.ToHashCode();
+    }
+
+    // «Мигнуть»: показать, какой это вентилятор в корпусе
+    RgbGroup? identifyGroup; int identifyFan; DateTime identifyUntil;
+    public bool Identifying => DateTime.Now < identifyUntil;
+
+    public void Identify(RgbGroup g, int fan = -1)
+    {
+        identifyGroup = g; identifyFan = fan; identifyUntil = DateTime.Now.AddSeconds(2.5);
+        EnsureEffects();
+        // после мигания — вернуть свой режим
+        _ = Task.Delay(2700).ContinueWith(_ => { EnsureEffects(); frameKey = 0; lastSent = -1; Push(); });
+    }
+
+    /// Изменили раскладку или цвета в редакторе: применить и сохранить
+    public void LayoutChanged(bool save = true)
+    {
+        if (save) S.Save();
+        frameKey = 0;
+        EnsureEffects();
+        Notify();
+    }
 
     /// Кадр: свои цвета каждому светодиоду (предыдущий кадр ещё идёт — пропускаем, не копим)
     async Task SendFrame(Dictionary<int, int[]> frame, CancellationToken ct)
@@ -404,8 +538,8 @@ public sealed class Rgb
             {
                 await Write(i, RequestData, Array.Empty<byte>());
                 var (_, _, d) = await Read(RequestData);
-                var (name, leds) = ParseController(d);
-                list.Add(new Device(i, name, leds));
+                var (name, leds, zones) = ParseController(d);
+                list.Add(new Device(i, name, leds, zones));
             }
             customMode = false;
             Devices = list; Connected = true; Problem = null;
@@ -445,8 +579,8 @@ public sealed class Rgb
                 {
                     await Write(i, RequestData, Array.Empty<byte>());
                     var (_, _, d) = await Read(RequestData);
-                    var (name, leds) = ParseController(d);
-                    list.Add(new Device(i, name, leds));
+                    var (name, leds, zones) = ParseController(d);
+                    list.Add(new Device(i, name, leds, zones));
                 }
                 if (list.Select(x => x.Leds).SequenceEqual(Devices.Select(x => x.Leds)) == false)
                 {
@@ -543,7 +677,7 @@ public sealed class Rgb
     }
 
     /// Разбор описания устройства (протокол 0): имя и число светодиодов
-    static (string Name, int Leds) ParseController(byte[] d)
+    static (string Name, int Leds, List<Zone> Zones) ParseController(byte[] d)
     {
         int p = 0;
         int I32() { var v = BitConverter.ToInt32(d, p); p += 4; return v; }
@@ -562,13 +696,18 @@ public sealed class Rgb
             var colors = U16(); p += 4 * colors;
         }
         var zones = U16();
+        var list = new List<Zone>();
+        var at = 0;
         for (int z = 0; z < zones; z++)
         {
-            Str(); p += 4 * 4;                      // имя, тип, leds min/max/count
+            var zn = Str(); I32(); I32(); I32();    // имя, тип, leds min/max
+            var count = I32();
             var matrix = U16();
             if (matrix > 0) p += matrix;            // высота, ширина и карта — целиком
+            list.Add(new Zone(string.IsNullOrWhiteSpace(zn) ? $"Зона {z + 1}" : zn, at, count));
+            at += count;
         }
         var leds = U16();
-        return (string.IsNullOrWhiteSpace(name) ? "Устройство" : name, leds);
+        return (string.IsNullOrWhiteSpace(name) ? "Устройство" : name, leds, list);
     }
 }

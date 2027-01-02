@@ -66,7 +66,7 @@ public sealed class LanPresence
             var r = Rgb.Shared;
             if (m["color"] is JsonValue cv && cv.TryGetValue<int>(out var rgbc)) r.SetColor(rgbc);
             else if (m["effect"]?.ToString() is { } fx && Rgb.Effects.Any(e => e.Id == fx)) r.SetEffect(fx);
-            else if (m["mode"]?.ToString() is { } mode && mode is "off" or "color" or "lamp" or "screen" or "effect") r.SetMode(mode);
+            else if (m["mode"]?.ToString() is { } mode && mode is "off" or "color" or "lamp" or "screen" or "effect" or "custom") r.SetMode(mode);
             App.Trace($"подсветка: команда с «{m["host"]}»");
             SendRgbState();
         }
@@ -147,6 +147,9 @@ public sealed class LanPresence
             {
                 ["mode"] = s.RgbMode, ["color"] = s.RgbColor, ["effect"] = s.RgbEffect,
                 ["devices"] = r.Devices.Count + (Mchose.DockPresent ? 1 : 0),
+                // что умеет эта версия: Mac рисует кнопки по этому списку
+                ["custom"] = s.RgbGroups.Any(g => g.Fans > 0),
+                ["effects"] = new JsonArray(Rgb.Effects.Select(e => (JsonNode)new JsonArray(e.Id, e.Title)).ToArray()),
             },
         });
     }

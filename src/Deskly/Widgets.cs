@@ -564,8 +564,10 @@ public sealed class RgbWidget : DesktopWidget
         head.Children.Add(Text("Подсветка ПК", 13, FontWeights.SemiBold));
         p.Children.Add(head);
 
-        var modes = new UniformGrid { Columns = 5, Margin = new Thickness(0, 0, -6, 12) };
-        foreach (var (id, title) in new[] { ("off", "Выкл"), ("color", "Цвет"), ("effect", "Эффект"), ("lamp", "Лампа"), ("screen", "Экран") })
+        var modeList = new List<(string, string)> { ("off", "Выкл"), ("color", "Цвет"), ("effect", "Эффект"), ("lamp", "Лампа"), ("screen", "Экран") };
+        if (s.RgbGroups.Any(g => g.Fans > 0)) modeList.Insert(3, ("custom", "Свой"));
+        var modes = new UniformGrid { Columns = modeList.Count, Margin = new Thickness(0, 0, -6, 12) };
+        foreach (var (id, title) in modeList)
         {
             var sel = s.RgbMode == id;
             var b = new Border

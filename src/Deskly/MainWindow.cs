@@ -653,6 +653,7 @@ public sealed partial class MainWindow : Window
         page.Children.Add(Ui.Group(
             Ui.Row("OpenRGB", Ui.Value(rgb.Connected ? $"На связи · {Devices(rgb.Devices.Count)}" : "Не подключено"), null, null,
                 "Вентиляторы и комплектующие с подсветкой — через бесплатную программу OpenRGB. Запустите её и включите «SDK Server» (порт 6742)."),
+            Ui.Row("Редактор подсветки", null, "\uE790", () => LightEditor.Open(this), "Схема корпуса: вентиляторы сверху, спереди, сбоку — каждый своим цветом"),
             Ui.Row("Скачать OpenRGB", null, "\uE896", () => Open("https://openrgb.org")),
             Ui.Row("Подключиться", Ui.Pill("Подключить", () => { rgb.Reconnect(); Render(); }, false, "\uE72C", 30))));
 

@@ -281,26 +281,34 @@ public sealed partial class MainWindow
             s.Children.Add(row);
             return Card(s);
         }
-        var modes = new UniformGrid { Columns = 5, Margin = new Thickness(0, 0, -8, 0) };
-        foreach (var (id, title) in new[] { ("off", "Выкл"), ("color", "Цвет"), ("effect", "Эффект"), ("lamp", "Лампа"), ("screen", "Экран") })
+        // «Свой» — раскраска из редактора подсветки (появляется, когда в нём есть вентиляторы)
+        var modeList = new List<(string, string)> { ("off", "Выкл"), ("color", "Цвет"), ("effect", "Эффект"), ("lamp", "Лампа"), ("screen", "Экран") };
+        if (set.RgbGroups.Any(g => g.Fans > 0)) modeList.Insert(3, ("custom", "Свой"));
+        var modes = new UniformGrid { Columns = modeList.Count, Margin = new Thickness(0, 0, -8, 0) };
+        foreach (var (id, title) in modeList)
         {
             var sel = set.RgbMode == id;
             var b = new Border
             {
                 Height = 34, CornerRadius = new CornerRadius(17), Margin = new Thickness(0, 0, 8, 0),
                 Background = sel ? Ui.Coral : Ui.Fill, BorderBrush = sel ? Brushes.Transparent : Ui.Border, BorderThickness = new Thickness(1),
-                Child = Ui.Label(title, 12.5, FontWeights.SemiBold, sel ? Brushes.White : Ui.Text),
+                Child = Ui.Label(title, modeList.Count > 5 ? 11.5 : 12.5, FontWeights.SemiBold, sel ? Brushes.White : Ui.Text),
             };
             ((TextBlock)b.Child).HorizontalAlignment = HorizontalAlignment.Center;
             modes.Children.Add(Ui.Plain(b, () => { r.SetMode(id); Render(); }));
         }
         s.Children.Add(modes);
+        var editor = Ui.Pill("Редактор подсветки", () => LightEditor.Open(this), set.RgbGroups.Count == 0, "", 34);
+        editor.HorizontalAlignment = HorizontalAlignment.Left; editor.Margin = new Thickness(0, 12, 0, 0);
+        editor.ToolTip = "Схема корпуса: каждый вентилятор своим цветом, эффекты по корпусу";
+        s.Children.Add(editor);
         var hint = set.RgbMode switch
         {
             "lamp" => home.Lamp.Reachable ? "Подсветка повторяет заднюю часть лампы на мониторе." : "Лампа на мониторе не найдена в сети — подсветка погашена.",
             "screen" => "Подсветка повторяет цвета экрана — как фоновая подсветка за монитором.",
             "off" => "Подсветка выключена.",
-            "effect" => "Эффект рисует Deskly — одинаково и синхронно на всех устройствах.",
+            "effect" => set.RgbGroups.Any(g => g.Fans > 0) ? "Эффект идёт по корпусу — как настроено в редакторе подсветки." : "Эффект рисует Deskly — одинаково и синхронно на всех устройствах.",
+            "custom" => "Каждый вентилятор — своим цветом, как раскрашено в редакторе подсветки.",
             "none" => "Deskly пока не трогает подсветку — эффекты OpenRGB работают как есть. Выберите режим.",
             _ => "Один цвет на всех устройствах.",
         };
@@ -321,7 +329,7 @@ public sealed partial class MainWindow
             s.Children.Add(Section("Скорость", Ui.BrightnessBar(set.RgbSpeed, Palette.Violet, v => r.SetSpeed(v), 8)));
         }
         // цвет нужен в режиме «Цвет» и в эффектах одного цвета (дыхание, заполнение)
-        var usesColor = set.RgbMode == "color" || set.RgbMode == "effect" && set.RgbEffect is "breath" or "fill";
+        var usesColor = set.RgbMode == "color" || set.RgbMode == "effect" && set.RgbEffect is "breath" or "fill" or "spin";
         if (usesColor || set.RgbMode is "none" or "off")
         {
             var cap = set.RgbMode is "none" or "off" ? "Цвет (включит режим «Цвет»)" : "Любимые";

@@ -106,6 +106,12 @@ public sealed class Settings
     /// Эффект подсветки: rainbow | wave | breath | flow | fire | neon
     public string RgbEffect { get; set; } = "fill";
     public int RgbSpeed { get; set; } = 50;
+    /// Редактор подсветки: группы вентиляторов в корпусе (сверху, спереди, сбоку…) и их цвета
+    public List<RgbGroup> RgbGroups { get; set; } = new();
+    /// Куда идут эффекты по корпусу: air (как поток воздуха — спереди назад), up (снизу вверх), round (по кругу), chain (по цепочке OpenRGB)
+    public string RgbFlow { get; set; } = "air";
+    /// В режиме «Свой» — цвет остальной подсветки (плата, память): -1 — как основной цвет, 0 — выключить
+    public int RgbRest { get; set; } = -1;
     /// Красивое включение: волна света при запуске компьютера (вместе с Deskly)
     public bool RgbStartup { get; set; } = true;
     public string RgbHost { get; set; } = "127.0.0.1";
@@ -287,6 +293,28 @@ public sealed class YandexApi
     }
 }
 
+
+/// Группа вентиляторов в корпусе: где стоит, сколько их, к каким светодиодам OpenRGB подключены
+public sealed class RgbGroup
+{
+    /// top | front | side | rear | bottom
+    public string Place { get; set; } = "top";
+    public int Fans { get; set; } = 3;
+    /// Устройство и зона OpenRGB (по именам — номера меняются); null — не подключено
+    public string? Device { get; set; }
+    public string? Zone { get; set; }
+    /// С какого светодиода зоны начинается первый вентилятор
+    public int Start { get; set; }
+    /// Светодиодов на вентилятор; 0 — поровну на всю зону
+    public int PerFan { get; set; }
+    /// Вентиляторы в цепочке идут в обратном порядке
+    public bool Reverse { get; set; }
+    /// Цвет каждого вентилятора в режиме «Свой»
+    public List<int> Colors { get; set; } = new();
+
+    public int ColorOf(int i, int fallback) => i < Colors.Count && Colors[i] >= 0 ? Colors[i] : fallback;
+    public void SetColor(int i, int rgb) { while (Colors.Count <= i) Colors.Add(-1); Colors[i] = rgb; }
+}
 
 /// Один виджет на рабочем столе
 public sealed class WidgetConfig
