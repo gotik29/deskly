@@ -9,7 +9,7 @@
 
 **macOS** · **Windows**
 
-[**Скачать для Windows**](https://github.com/gotik29/deskly/releases/download/windows-v1.9/Deskly.exe) &nbsp;·&nbsp; [Mac — собрать из кода](#mac-установка) &nbsp;·&nbsp; [Все выпуски](https://github.com/gotik29/deskly/releases)
+[**Скачать для Windows**](https://github.com/gotik29/deskly/releases/download/windows-v2.0/Deskly.exe) &nbsp;·&nbsp; [Mac — собрать из кода](#mac-установка) &nbsp;·&nbsp; [Все выпуски](https://github.com/gotik29/deskly/releases)
 
 </div>
 
@@ -55,7 +55,7 @@
 Вентиляторы, память, материнская плата и видеокарта с подсветкой — через бесплатную [OpenRGB](https://openrgb.org), плюс док-станция наушников MCHOSE: один цвет, **эффекты** (заполнение по очереди, волна, радуга, дыхание, переливы, огонь, неон), **как лампа на мониторе**, **цвета экрана** и красивая волна света при включении компьютера. Управлять можно и **с Mac** — карточка «Подсветка ПК».
 
 ### 🌡 Компьютер и вентиляторы (Windows)
-Нагрузка процессора, видеокарты и памяти, сеть — сразу. Температуры, обороты и **управление скоростью вентиляторов** (тихо, баланс, максимум, авто или каждый отдельно) — вместе с бесплатной [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor).
+Нагрузка процессора, видеокарты и памяти, сеть, видеокарта NVIDIA — сразу, без установок. Температуры, обороты и **управление скоростью вентиляторов** (тихо, баланс, максимум, авто или каждый отдельно) — **встроенными датчиками**: одна кнопка «Включить датчики», Deskly сам ставит подписанный драйвер PawnIO.
 
 ### 🔋 Заряд беспроводных устройств (Windows)
 Сколько осталось у Bluetooth-наушников, мыши, клавиатуры, геймпада и ноутбука, а также у мышей **Ajazz** и наушников **MCHOSE** через их приёмники 2,4 ГГц — на странице «Рабочее место» и в виджете. Лишнее можно скрыть.
@@ -72,7 +72,7 @@
 
 Windows 10 (1809) или 11.
 
-1. Скачайте [**Deskly.exe**](https://github.com/gotik29/deskly/releases/download/windows-v1.9/Deskly.exe) — одна программа, установка не нужна.
+1. Скачайте [**Deskly.exe**](https://github.com/gotik29/deskly/releases/download/windows-v2.0/Deskly.exe) — одна программа, установка не нужна.
 2. Запустите. Windows может предупредить «неизвестный издатель» — «Подробнее» → «Выполнить в любом случае».
 3. Подключите Умный дом Яндекса (три шага на экране) — или нажмите «Пропустить».
 
@@ -121,7 +121,7 @@ macOS 15 или новее. Приложение собирается из ко�
 <details>
 <summary><b>Нет температур и вентиляторов</b></summary>
 
-Установите [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/releases), запустите её **от имени администратора** и включите Options → **Remote Web Server** → Run (порт 8085). Датчикам нужен драйвер и права администратора — поэтому Deskly берёт данные у неё, а сам прав не требует. Управлять скоростью можно, если это поддерживает материнская плата.
+«Рабочее место» → **«Включить датчики»**. Windows один раз спросит разрешение: Deskly поставит драйвер датчиков PawnIO (подписанный, его используют Fan Control и LibreHardwareMonitor) и дальше будет включать датчики сам. Управлять скоростью можно, если это поддерживает материнская плата. Если у вас уже стоит LibreHardwareMonitor с Remote Web Server — Deskly возьмёт данные и у неё.
 </details>
 
 <details>
@@ -145,7 +145,7 @@ Windows разрешает на экране блокировки только �
 
 ## Спасибо
 
-Протоколы заряда и подсветки разобрали авторы открытых проектов (MIT): [aj159-apex-battery-monitor](https://github.com/I-Crazy-Demon/aj159-apex-battery-monitor), [aj159-battery](https://github.com/Ahmed-Samir69/aj159-battery), [aj139-battery-tray](https://github.com/DiogoSaraiva14/aj139-battery-tray), [MCHOSE_Battery_Tray](https://github.com/BlastOff313/MCHOSE_Battery_Tray), [mchose-hub](https://github.com/spa-skyson/mchose-hub).
+Датчики — [LibreHardwareMonitorLib](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) (MPL-2.0) и драйвер [PawnIO](https://pawnio.eu). Протоколы заряда и подсветки разобрали авторы открытых проектов (MIT): [aj159-apex-battery-monitor](https://github.com/I-Crazy-Demon/aj159-apex-battery-monitor), [aj159-battery](https://github.com/Ahmed-Samir69/aj159-battery), [aj139-battery-tray](https://github.com/DiogoSaraiva14/aj139-battery-tray), [MCHOSE_Battery_Tray](https://github.com/BlastOff313/MCHOSE_Battery_Tray), [mchose-hub](https://github.com/spa-skyson/mchose-hub).
 
 ## Лицензия
 
