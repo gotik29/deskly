@@ -140,10 +140,20 @@ public sealed partial class MainWindow
         if (!m.SensorsChecked) { s.Children.Add(Ui.Label("Проверяю датчики…", 13, null, Ui.Secondary)); return Card(s); }
         if (!m.Sensors)
         {
-            s.Children.Add(Ui.Wrap("Температуры и вентиляторы — через бесплатную LibreHardwareMonitor. " + SysMon.LhmHint, 12.5));
-            var dl = Ui.Pill("Скачать LibreHardwareMonitor", () => Open("https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/releases"), false, "\uE896", 34);
-            dl.HorizontalAlignment = HorizontalAlignment.Left; dl.Margin = new Thickness(0, 12, 0, 0);
-            s.Children.Add(dl);
+            if (m.GpuFan >= 0)
+            {
+                var gf = new DockPanel { Margin = new Thickness(0, 0, 0, 10) };
+                var v = Ui.Label($"{m.GpuFan}%", 13, FontWeights.SemiBold); DockPanel.SetDock(v, Dock.Right); gf.Children.Add(v);
+                gf.Children.Add(Ui.Label("Вентилятор видеокарты", 13, null, Ui.Secondary));
+                s.Children.Add(gf);
+            }
+            s.Children.Add(Ui.Wrap("Температура процессора, обороты и управление вентиляторами — встроенными датчиками Deskly. Один раз Windows спросит разрешение: Deskly поставит драйвер датчиков PawnIO (подписанный) и дальше будет включать их сам.", 12.5));
+            var en = Ui.Pill("Включить датчики", () => { if (Sensors.Enable()) SysMon.Shared.FanMode = null; }, true, "\uE9D9", 38);
+            en.HorizontalAlignment = HorizontalAlignment.Left; en.Margin = new Thickness(0, 12, 0, 0);
+            s.Children.Add(en);
+            var alt = Ui.Wrap("Или через LibreHardwareMonitor, если она у вас уже есть: " + SysMon.LhmHint, 11.5);
+            alt.Margin = new Thickness(0, 10, 0, 0);
+            s.Children.Add(alt);
             return Card(s);
         }
         if (m.Fans.Count == 0) s.Children.Add(Ui.Label("Датчики оборотов не найдены", 13, null, Ui.Secondary));

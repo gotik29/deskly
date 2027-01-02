@@ -18,6 +18,9 @@ public sealed class App : Application
     [STAThread]
     public static void Main(string[] args)
     {
+        // помощник датчиков (с правами администратора) и его установка — отдельные режимы без окон
+        if (args.Contains("--sensors")) { Sensors.Host(); return; }
+        if (args.Contains("--install-sensors")) { Environment.ExitCode = Sensors.Install(); return; }
         // вторая копия не нужна — первая уже в трее
         single = new Mutex(true, "Deskly.SingleInstance", out var first);
         if (!first && args.Contains("--updated"))

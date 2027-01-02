@@ -82,6 +82,8 @@ public sealed class SysMon
             // загрузку видеокарты точнее знает LibreHardwareMonitor — тогда счётчики Windows не трогаем
             if (tick % 4 == 0 && !lhmGpu) Gpu = GpuLoad();   // дорогое чтение — раз в 4 с
             // датчики — раз в 2 с: LibreHardwareMonitor сама обновляет их не чаще
+            // без LibreHardwareMonitor: температура и вентилятор видеокарты NVIDIA — через их системную библиотеку
+            if (tick % 2 == 0 && !Sensors) Nvidia();
             if (tick % 2 == 0 && Interlocked.CompareExchange(ref reading, 1, 0) == 0)
                 _ = ReadSensors().ContinueWith(_ => Interlocked.Exchange(ref reading, 0));
             tick++;
@@ -184,6 +186,45 @@ public sealed class SysMon
         lastRx = rx; lastTx = tx; lastNet = now;
     }
 
+    // MARK: NVIDIA (NVML — nvml.dll ставится вместе с драйвером видеокарты, прав администратора не нужно)
+
+    [DllImport("nvml.dll")] static extern int nvmlInit_v2();
+    [DllImport("nvml.dll")] static extern int nvmlDeviceGetHandleByIndex_v2(uint i, out IntPtr dev);
+    [DllImport("nvml.dll")] static extern int nvmlDeviceGetTemperature(IntPtr dev, int sensor, out uint temp);
+    [DllImport("nvml.dll")] static extern int nvmlDeviceGetFanSpeed(IntPtr dev, out uint pct);
+    [DllImport("nvml.dll")] static extern int nvmlDeviceGetUtilizationRates(IntPtr dev, out NvUtil u);
+    [DllImport("nvml.dll", CharSet = CharSet.Ansi)] static extern int nvmlDeviceGetName(IntPtr dev, System.Text.StringBuilder name, uint len);
+    [StructLayout(LayoutKind.Sequential)] struct NvUtil { public uint Gpu, Memory; }
+
+    IntPtr nvDev;
+    bool nvTried, nvOk;
+    /// Вентилятор видеокарты, % (−1 — неизвестно)
+    public int GpuFan { get; private set; } = -1;
+
+    void Nvidia()
+    {
+        try
+        {
+            if (!nvTried)
+            {
+                nvTried = true;
+                nvOk = nvmlInit_v2() == 0 && nvmlDeviceGetHandleByIndex_v2(0, out nvDev) == 0;
+                if (nvOk)
+                {
+                    var sb = new System.Text.StringBuilder(96);
+                    if (nvmlDeviceGetName(nvDev, sb, 96) == 0) GpuName = sb.ToString();
+                }
+            }
+            if (!nvOk) return;
+            if (nvmlDeviceGetTemperature(nvDev, 0, out var t) == 0) GpuTemp = t;
+            GpuFan = nvmlDeviceGetFanSpeed(nvDev, out var f) == 0 ? (int)f : -1;
+            if (nvmlDeviceGetUtilizationRates(nvDev, out var u) == 0) { Gpu = u.Gpu; lhmGpu = true; }
+        }
+        catch (DllNotFoundException) { nvOk = false; }      // не NVIDIA
+        catch (EntryPointNotFoundException) { nvOk = false; }
+        catch { }
+    }
+
     public static string Speed(double bps) => bps switch
     {
         >= 1_000_000 => $"{bps / 1_000_000:0.0} МБ/с",
@@ -193,13 +234,23 @@ public sealed class SysMon
 
     // MARK: LibreHardwareMonitor
 
-    const string Lhm = "http://127.0.0.1:8085";
+    /// Сначала свой помощник датчиков (встроенные датчики Deskly), потом LibreHardwareMonitor
+    string Lhm = $"http://127.0.0.1:{Deskly.Sensors.Port}";
+    /// Датчики идут от встроенного помощника Deskly (а не от LibreHardwareMonitor)
+    public bool BuiltIn => Lhm.EndsWith($":{Deskly.Sensors.Port}");
 
     async Task ReadSensors()
     {
         try
         {
-            var json = await Http.GetStringAsync(Lhm + "/data.json");
+            string json;
+            try { json = await Http.GetStringAsync(Lhm + "/data.json"); }
+            catch
+            {
+                // не ответил — пробуем другой источник (встроенный ⇄ LibreHardwareMonitor)
+                Lhm = BuiltIn ? "http://127.0.0.1:8085" : $"http://127.0.0.1:{Deskly.Sensors.Port}";
+                json = await Http.GetStringAsync(Lhm + "/data.json");
+            }
             using var doc = JsonDocument.Parse(json);
             double? cpuT = null, gpuT = null; double? gpuLoad = null;
             var fans = new List<Fan>(); var controls = new List<Control>();

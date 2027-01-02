@@ -168,8 +168,8 @@ public sealed class FansWidget : DesktopWidget
         if (!m.SensorsChecked) { p.Children.Add(Text("Проверяю датчики…", 13, null, Dim)); return p; }
         if (!m.Sensors)
         {
-            p.Children.Add(Text("Нужна LibreHardwareMonitor", 13, FontWeights.SemiBold));
-            p.Children.Add(new TextBlock { Text = SysMon.LhmHint, TextWrapping = TextWrapping.Wrap, Foreground = Dim, FontFamily = WFont, FontSize = 11, Margin = new Thickness(0, 6, 0, 0) });
+            p.Children.Add(Text("Датчики выключены", 13, FontWeights.SemiBold));
+            p.Children.Add(new TextBlock { Text = "Включите их в Deskly → «Рабочее место» → «Включить датчики».", TextWrapping = TextWrapping.Wrap, Foreground = Dim, FontFamily = WFont, FontSize = 11, Margin = new Thickness(0, 6, 0, 0) });
             return p;
         }
         if (m.Fans.Count == 0) p.Children.Add(Text("Датчики оборотов не найдены", 12, null, Dim));
