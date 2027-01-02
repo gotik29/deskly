@@ -37,8 +37,11 @@ public abstract class DesktopWidget : Window
         MouseLeftButtonDown += (_, e) =>
         {
             if (e.OriginalSource is DependencyObject o && IsButton(o)) return;
+            // пока тянем — на рабочем столе видна сетка
+            WidgetManager.ShowGrid(true);
             try { DragMove(); } catch { }
             Snap();
+            WidgetManager.ShowGrid(false);
         };
         MouseRightButtonUp += (_, e) => { Menu(); e.Handled = true; };
         Loaded += (_, _) => SendToBottom();
@@ -130,7 +133,7 @@ public abstract class DesktopWidget : Window
         catch (Exception e) { App.Trace($"виджет {Config.Kind}: {e.Message}"); content = Text("Не получилось показать", 12, null, Dim); }
         var ac = Accent;
         // оформление не менялось — меняем только содержимое, свечение и фон не пересоздаём
-        var key = $"{Config.Theme}|{Config.Opacity}|{Config.Glow}|{Config.Corners}|{Config.Scale}|{ac}";
+        var key = $"{Config.Theme}|{Config.Opacity}|{Config.Glow}|{Config.Corners}|{Config.Scale}|{ac}|{Config.BgColor}";
         if (key == lookKey && frameCache != null)
         {
             if (Config.Theme == "clear")
@@ -140,7 +143,13 @@ public abstract class DesktopWidget : Window
         }
         lookKey = key;
         var a = Config.Opacity;
-        Brush bg = Config.Theme switch
+        // свой цвет фона: тёмный, светлый, стекло и неон берут его вместо своего
+        Color? own = Config.BgColor >= 0 ? Palette.FromRgb(Config.BgColor) : null;
+        Brush bg = own is { } oc && Config.Theme != "clear" && Config.Theme != "tint"
+            ? (Config.Theme == "glass"
+                ? new LinearGradientBrush(Color.FromArgb((byte)(a * 200), oc.R, oc.G, oc.B), Color.FromArgb((byte)(a * 110), (byte)(oc.R * 0.5), (byte)(oc.G * 0.5), (byte)(oc.B * 0.5)), 90)
+                : new SolidColorBrush(Color.FromArgb((byte)(a * 255), oc.R, oc.G, oc.B)))
+            : Config.Theme switch
         {
             "light" => new SolidColorBrush(Color.FromArgb((byte)(a * 255), 0xF5, 0xF5, 0xF7)),
             // почти прозрачный, но не нулевой — иначе мышь «проваливается» сквозь виджет
@@ -205,7 +214,8 @@ public abstract class DesktopWidget : Window
             Ui.HoverFill(b, Brushes.Transparent, Ui.FillHover);
             list.Children.Add(Ui.Plain(b, () => { popup.IsOpen = false; act(); }));
         }
-        Add("\uE713", "Настроить или добавить виджеты", () => App.Current.ShowWidgets());
+        Add("\uE713", "Настроить этот виджет", () => WidgetEditor.Open(null, Config.Kind, Config.Id));
+        Add("\uE8A9", "Все виджеты…", () => App.Current.ShowWidgets());
         Add("\uE711", "Убрать с рабочего стола", () => WidgetManager.Remove(Config.Id));
         popup.IsOpen = true;
     }
@@ -328,6 +338,45 @@ public static class WidgetManager
     public static void RefreshAll() { foreach (var w in open.Values) w.Render(); }
 
     public static void CloseAll() { foreach (var w in open.Values.ToList()) { w.AllowClose = true; try { w.Close(); } catch { } } open.Clear(); }
+
+    static GridOverlay? grid;
+    static ArrangeBar? bar;
+    static bool arranging;
+
+    /// Сетка на рабочем столе: при перетаскивании виджета и в режиме «Расставить»
+    public static void ShowGrid(bool show)
+    {
+        if (!show && arranging) return;
+        if (show && S.SnapToGrid)
+        {
+            grid ??= new GridOverlay();
+            grid.Draw();
+            grid.Show();
+        }
+        else { grid?.Close(); grid = null; }
+    }
+
+    /// Режим «Расставить на столе»: окно Deskly сворачивается, видна сетка, сверху — «Готово»
+    public static void Arrange(Window main)
+    {
+        if (arranging) return;
+        arranging = true;
+        S.WidgetsHidden = false; S.Save(); Apply();
+        main.WindowState = WindowState.Minimized;
+        var prev = S.SnapToGrid;
+        S.SnapToGrid = true;
+        grid ??= new GridOverlay(); grid.Draw(); grid.Show();
+        void Done()
+        {
+            arranging = false;
+            S.SnapToGrid = prev; S.Save();
+            bar?.Close(); bar = null;
+            ShowGrid(false);
+            main.WindowState = WindowState.Normal; main.Activate();
+        }
+        bar = new ArrangeBar(Done);
+        bar.Show(); bar.Activate();
+    }
 
     /// Свободное место у правого края: виджеты встают столбиком сверху вниз
     public static Point FreeSpot()

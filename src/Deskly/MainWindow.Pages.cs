@@ -382,124 +382,56 @@ public sealed partial class MainWindow
     UIElement WidgetsView()
     {
         var s = home.Settings;
-        var page = Page("Виджеты", "На рабочем столе, под окнами. Перетаскивайте мышью — виджеты прилипают к сетке. Правый клик по виджету — настроить или убрать.");
+        var page = Page("Виджеты", "На рабочем столе, под окнами. Шестерёнка на карточке — настройки виджета: вид, шрифт, фон, цвета, размер.");
 
-        // общие настройки
-        page.Children.Add(Ui.Group(
-            Ui.Row("Показывать виджеты", Ui.Switch(!s.WidgetsHidden, v => { s.WidgetsHidden = !v; s.Save(); WidgetManager.Apply(); Render(); })),
-            Ui.Row("Прилипать к сетке", Ui.Switch(s.SnapToGrid, v => { s.SnapToGrid = v; s.Save(); Render(); })),
-            Ui.Row("Шаг сетки", Ui.Dropdown(new List<(string, string)> { ("10", "Мелкий — 10"), ("20", "Обычный — 20"), ("40", "Крупный — 40") }, s.GridSize.ToString(),
-                v => { s.GridSize = int.Parse(v); s.Save(); Render(); }, 180))));
+        // действия: расставить на столе, показать/спрятать, сетка
+        var actions = new WrapPanel { Margin = new Thickness(0, 0, 0, 22) };
+        var arrange = Ui.Pill("Расставить на столе", () => WidgetManager.Arrange(this), true, "\uE8A9", 40);
+        arrange.Margin = new Thickness(0, 0, 10, 10); actions.Children.Add(arrange);
+        var show = Ui.Pill(s.WidgetsHidden ? "Показать виджеты" : "Спрятать виджеты", () => { s.WidgetsHidden = !s.WidgetsHidden; s.Save(); WidgetManager.Apply(); Render(); }, false, s.WidgetsHidden ? "\uE7B3" : "\uED1A", 40);
+        show.Margin = new Thickness(0, 0, 10, 10); actions.Children.Add(show);
+        var snapRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 16, 10) };
+        snapRow.Children.Add(Ui.Switch(s.SnapToGrid, v => { s.SnapToGrid = v; s.Save(); Render(); }));
+        var sl = Ui.Label("Прилипать к сетке", 13, FontWeights.Medium); sl.Margin = new Thickness(10, 0, 0, 0); snapRow.Children.Add(sl);
+        actions.Children.Add(snapRow);
+        var gridSize = Ui.Dropdown(new List<(string, string)> { ("10", "Шаг 10"), ("20", "Шаг 20"), ("40", "Шаг 40") }, s.GridSize.ToString(),
+            v => { s.GridSize = int.Parse(v); s.Save(); Render(); }, 130);
+        gridSize.Margin = new Thickness(0, 0, 0, 10); actions.Children.Add(gridSize);
+        page.Children.Add(actions);
 
-        // галерея
-        page.Children.Add(Head("\uE710", "Добавить на рабочий стол"));
-        var gallery = new TileGrid { MinTile = 240, TileHeight = 190, Margin = new Thickness(0, 0, 0, 30) };
+        // карточки видов: добавить и шестерёнка — настройки
+        var gallery = new TileGrid { MinTile = 250, TileHeight = 200, Margin = new Thickness(0, 0, 0, 30) };
         foreach (var kind in WidgetManager.Kinds)
         {
             if (kind == "home" && !home.SmartHome) continue;
             var count = s.Widgets.Count(w => w.Kind == kind);
-            var c = new DockPanel();
+            var c = new Grid();
+            var body = new DockPanel();
             var add = Ui.Pill(count > 0 ? "Добавить ещё" : "Добавить", () => { WidgetManager.Add(kind); Render(); }, count == 0, "\uE710", 34);
             add.HorizontalAlignment = HorizontalAlignment.Left;
-            DockPanel.SetDock(add, Dock.Bottom); c.Children.Add(add);
+            DockPanel.SetDock(add, Dock.Bottom); body.Children.Add(add);
             var top = new StackPanel();
-            top.Children.Add(new Border { Width = 44, Height = 44, CornerRadius = new CornerRadius(22), Background = Ui.Fill, HorizontalAlignment = HorizontalAlignment.Left, Child = Ui.Icon(WidgetManager.Glyph(kind), 20, Ui.Coral) });
+            top.Children.Add(new Border { Width = 46, Height = 46, CornerRadius = new CornerRadius(23), Background = Ui.Fill, HorizontalAlignment = HorizontalAlignment.Left, Child = Ui.Icon(WidgetManager.Glyph(kind), 21, Ui.Coral) });
             var t = Ui.Label(WidgetManager.Title(kind), 16, FontWeights.SemiBold); t.Margin = new Thickness(0, 12, 0, 4);
             top.Children.Add(t);
             top.Children.Add(Ui.Wrap(WidgetManager.Describe(kind), 12));
-            c.Children.Add(top);
+            if (count > 0)
+            {
+                var on = Ui.Label(count == 1 ? "На рабочем столе" : $"На рабочем столе: {count}", 11.5, FontWeights.SemiBold, Ui.Green);
+                on.Margin = new Thickness(0, 6, 0, 0); top.Children.Add(on);
+            }
+            body.Children.Add(top);
+            c.Children.Add(body);
+            // шестерёнка в правом верхнем углу — настройки этого виджета
+            var gear = Ui.Circle("\uE713", () => WidgetEditor.Open(this, kind), count > 0 ? "Настройки виджета" : "Добавьте виджет, чтобы настроить", 34, count > 0 ? Ui.Text : Ui.Secondary);
+            gear.HorizontalAlignment = HorizontalAlignment.Right; gear.VerticalAlignment = VerticalAlignment.Top;
+            c.Children.Add(gear);
             var card = Ui.CardBox(c, 18, 20);
+            if (count > 0) card.BorderBrush = new SolidColorBrush(Color.FromArgb(0x66, Palette.Coral.R, Palette.Coral.G, Palette.Coral.B));
             Ui.Lift(card);
             gallery.Children.Add(card);
         }
         page.Children.Add(gallery);
-
-        // поставленные
-        if (s.Widgets.Count > 0)
-        {
-            page.Children.Add(Head("\uE8A9", "На рабочем столе"));
-            var list = new WrapPanel();
-            foreach (var cfg in s.Widgets) list.Children.Add(WidgetSettings(cfg));
-            page.Children.Add(list);
-        }
         return page;
-    }
-
-    /// Настройки одного виджета: тема, прозрачность, цвет, свечение, размер, вид
-    UIElement WidgetSettings(WidgetConfig cfg)
-    {
-        void Apply() { WidgetManager.Refresh(cfg); Render(); }
-        var s = new StackPanel { Width = 360 };
-        var head = new DockPanel { Margin = new Thickness(0, 0, 0, 14) };
-        var remove = Ui.Circle("\uE74D", () => { WidgetManager.Remove(cfg.Id); Render(); }, "Убрать с рабочего стола", 32, Ui.Secondary);
-        DockPanel.SetDock(remove, Dock.Right); head.Children.Add(remove);
-        var title = new StackPanel { Orientation = Orientation.Horizontal };
-        title.Children.Add(Ui.Icon(WidgetManager.Glyph(cfg.Kind), 16, Ui.Coral));
-        var tl = Ui.Label(WidgetManager.Title(cfg.Kind), 16, FontWeights.SemiBold); tl.Margin = new Thickness(10, 0, 0, 0); title.Children.Add(tl);
-        head.Children.Add(title);
-        s.Children.Add(head);
-        if (cfg.Kind == "home" && !home.SmartHome)
-        {
-            var hid = Ui.Wrap("Скрыт — Умный дом выключен в настройках.", 12, Ui.Warning); hid.Margin = new Thickness(0, -6, 0, 12);
-            s.Children.Add(hid);
-        }
-
-        UIElement Line(string label, UIElement right)
-        {
-            var d = new DockPanel { Margin = new Thickness(0, 0, 0, 12) };
-            if (right is FrameworkElement fe) fe.VerticalAlignment = VerticalAlignment.Center;
-            DockPanel.SetDock(right, Dock.Right); d.Children.Add(right);
-            d.Children.Add(Ui.Label(label, 13, FontWeights.Medium));
-            return d;
-        }
-
-        s.Children.Add(Line("Фон", Ui.Dropdown(new List<(string, string)>
-        {
-            ("dark", "Тёмный"), ("light", "Светлый"), ("glass", "Стекло"), ("tint", "В тон обоев"), ("neon", "Неон"), ("clear", "Без фона"),
-        }, cfg.Theme, v => { cfg.Theme = v; Apply(); }, 170)));
-        s.Children.Add(Line("Шрифт", Ui.Dropdown(new List<(string, string)> { ("light", "Тонкий"), ("regular", "Обычный"), ("bold", "Жирный"), ("mono", "Моноширинный") },
-            cfg.Font, v => { cfg.Font = v; Apply(); }, 170)));
-        s.Children.Add(Line("Углы", Ui.Dropdown(new List<(string, string)> { ("round", "Круглые"), ("soft", "Мягкие"), ("square", "Острые") },
-            cfg.Corners, v => { cfg.Corners = v; Apply(); }, 170)));
-        if (cfg.Theme != "clear")
-        {
-            var lbl = Ui.Label($"Плотность фона · {Math.Round(cfg.Opacity * 100)}%", 13, FontWeights.Medium);
-            var op = Ui.BrightnessBar(cfg.Opacity * 100, Palette.Coral, v => { cfg.Opacity = Math.Clamp(v, 10, 100) / 100.0; Apply(); }, 6,
-                v => lbl.Text = $"Плотность фона · {Math.Clamp(v, 10, 100)}%");
-            op.Width = 170;
-            var d2 = new DockPanel { Margin = new Thickness(0, 0, 0, 12) };
-            op.VerticalAlignment = VerticalAlignment.Center;
-            DockPanel.SetDock(op, Dock.Right); d2.Children.Add(op); d2.Children.Add(lbl);
-            s.Children.Add(d2);
-        }
-        // у «неона» свечение есть всегда, у «без фона» — никогда: переключатель там не нужен
-        if (cfg.Theme is not ("neon" or "clear"))
-            s.Children.Add(Line("Свечение", Ui.Switch(cfg.Glow, v => { cfg.Glow = v; Apply(); })));
-
-        // цвет: из обоев или свой
-        var colors = new StackPanel { Orientation = Orientation.Horizontal };
-        var wp = Wallpaper.Accent;
-        var auto = new Grid { Width = 26, Height = 26, Margin = new Thickness(0, 0, 6, 0) };
-        auto.Children.Add(new Ellipse { Fill = new SolidColorBrush(wp), Stroke = cfg.Accent < 0 ? Brushes.White : Ui.Border, StrokeThickness = cfg.Accent < 0 ? 2 : 1 });
-        auto.Children.Add(Ui.Icon("\uE91B", 11, Brushes.White));
-        colors.Children.Add(Ui.Plain(auto, () => { cfg.Accent = -1; Apply(); }, "Цвет обоев"));
-        foreach (var rgb in WidgetColors)
-        {
-            var sel = cfg.Accent == rgb;
-            var e = new Ellipse { Width = 26, Height = 26, Fill = new SolidColorBrush(Palette.FromRgb(rgb)), Stroke = sel ? Brushes.White : Ui.Border, StrokeThickness = sel ? 2 : 1, Margin = new Thickness(0, 0, 6, 0) };
-            colors.Children.Add(Ui.Plain(e, () => { cfg.Accent = rgb; Apply(); }, "#" + rgb.ToString("X6")));
-        }
-        s.Children.Add(Section("Цвет акцента и свечения", colors));
-        s.Children.Add(Ui.Spacer(14));
-
-        s.Children.Add(Line("Размер", Ui.Dropdown(new List<(string, string)> { ("0.85", "Маленький"), ("1", "Обычный"), ("1.2", "Крупный"), ("1.45", "Очень крупный") },
-            cfg.Scale switch { < 0.9 => "0.85", < 1.1 => "1", < 1.3 => "1.2", _ => "1.45" },
-            v => { cfg.Scale = double.Parse(v, System.Globalization.CultureInfo.InvariantCulture); Apply(); }, 170)));
-        var styles = WidgetManager.Styles(cfg.Kind);
-        if (styles.Count > 0)
-            s.Children.Add(Line("Вид", Ui.Dropdown(styles.Select(x => (x.Value.ToString(), x.Title)).ToList(), cfg.Style.ToString(), v => { cfg.Style = int.Parse(v); Apply(); }, 170)));
-        if (cfg.Kind == "clock" && cfg.Style is 0 or 3)
-            s.Children.Add(Line("Секунды", Ui.Switch(cfg.Seconds, v => { cfg.Seconds = v; Apply(); })));
-        return Card(s);
     }
 }

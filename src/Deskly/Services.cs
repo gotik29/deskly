@@ -299,6 +299,8 @@ public sealed class WidgetConfig
     public string Font { get; set; } = "regular";
     /// round | soft | square
     public string Corners { get; set; } = "round";
+    /// Свой цвет фона (−1 — цвет выбранного фона)
+    public int BgColor { get; set; } = -1;
     /// Цвет акцента и свечения: −1 — взять из обоев
     public int Accent { get; set; } = -1;
     public bool Glow { get; set; } = true;
