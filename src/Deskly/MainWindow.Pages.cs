@@ -77,11 +77,10 @@ public sealed partial class MainWindow
     UIElement DeskView()
     {
         DeskServices();
-        var page = Page("Рабочее место", "Лампа на мониторе, подсветка компьютера, заряд беспроводных устройств и музыка — без Умного дома.");
+        var page = Page("Рабочее место", "Компьютер, подсветка, заряд беспроводных устройств и музыка.");
         var wrap = new WrapPanel();
         pcHost = new ContentControl { Content = PcCard() };
         wrap.Children.Add(pcHost);
-        wrap.Children.Add(LampCard());
         wrap.Children.Add(RgbCard());
         wrap.Children.Add(BatteryCard());
         wrap.Children.Add(MusicCard());
@@ -245,8 +244,9 @@ public sealed partial class MainWindow
         var r = Rgb.Shared;
         var set = home.Settings;
         var s = new StackPanel { Width = 380 };
-        s.Children.Add(Head("\uE790", "Подсветка компьютера", Ui.Value(r.Connected ? Devices(r.Devices.Count) : "не подключено")));
-        if (!r.Connected)
+        var dockNote = Mchose.DockPresent ? (r.Connected ? " + док MCHOSE" : "док MCHOSE") : "";
+        s.Children.Add(Head("\uE790", "Подсветка компьютера", Ui.Value(r.Connected ? Devices(r.Devices.Count) + dockNote : Mchose.DockPresent ? dockNote : "не подключено")));
+        if (!r.Connected && !Mchose.DockPresent)
         {
             s.Children.Add(Ui.Label("OpenRGB не запущен", 18, FontWeights.SemiBold));
             var t = Ui.Wrap("Вентиляторы, память, материнская плата и видеокарта с подсветкой управляются через бесплатную программу OpenRGB. Установите её, включите «SDK Server» (вкладка SDK Server → Start Server) и оставьте запущенной — Deskly подключится сам.", 13);
@@ -299,8 +299,9 @@ public sealed partial class MainWindow
     {
         var s = new StackPanel { Width = 320 };
         s.Children.Add(Head("\uE83F", "Заряд устройств"));
-        var list = Batteries.Shared.Items;
-        if (list.Count == 0)
+        var list = Batteries.Shared.Visible;
+        var hidden = Batteries.Shared.Items.Count - list.Count;
+        if (list.Count == 0 && hidden == 0)
         {
             s.Children.Add(Ui.Label(Batteries.Shared.Loaded ? "Нет устройств с данными о заряде" : "Ищу устройства…", 14, FontWeights.SemiBold));
             var t = Ui.Wrap("Windows знает заряд подключённых по Bluetooth наушников, мышей, клавиатур и геймпадов. Устройства с собственным приёмником (USB-донглом) заряд Windows обычно не сообщают.", 12);
@@ -313,8 +314,14 @@ public sealed partial class MainWindow
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(34) });
             row.ColumnDefinitions.Add(new ColumnDefinition());
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             var low = b.Percent <= 20;
             row.Children.Add(Ui.Icon(b.Glyph, 18, Ui.Text));
+            // лишнее (телефон, чужие наушники) — скрыть и со страницы, и из виджета
+            var name = b.Name;
+            var hide = Ui.Circle("\uE711", () => { Batteries.Shared.Hide(name); Render(); }, "Не показывать", 26, Ui.Secondary);
+            hide.Margin = new Thickness(10, 0, 0, 0); hide.VerticalAlignment = VerticalAlignment.Center;
+            Grid.SetColumn(hide, 3); row.Children.Add(hide);
             var mid = new StackPanel { Margin = new Thickness(0, 0, 12, 0) };
             mid.Children.Add(Ui.Label(b.Name, 13.5, FontWeights.Medium));
             var bar = Ui.LevelBar(b.Percent, low ? Color.FromRgb(0xFF, 0x45, 0x3A) : Palette.Coral, 6, "bat:" + b.Name);
@@ -324,6 +331,12 @@ public sealed partial class MainWindow
             var pct = Ui.Label((b.Charging ? "⚡ " : "") + $"{b.Percent}%", 15, FontWeights.SemiBold, low ? Ui.Danger : Ui.Text);
             Grid.SetColumn(pct, 2); row.Children.Add(pct);
             s.Children.Add(row);
+        }
+        if (hidden > 0)
+        {
+            var more = Ui.Plain(Ui.Label($"Скрыто: {hidden} · показать", 12, FontWeights.SemiBold, Ui.Coral), () => { Batteries.Shared.ShowAll(); Render(); });
+            more.HorizontalAlignment = HorizontalAlignment.Left;
+            s.Children.Add(more);
         }
         return Card(s);
     }

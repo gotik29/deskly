@@ -38,6 +38,7 @@ public sealed class Rgb
         Home.Shared.Lamp.Changed += () => { if (S.RgbMode == "lamp") Push(); };
         ScreenSync.Shared.Sampled += c => { if (S.RgbMode == "screen") Send(c, throttleMs: 150); };
         _ = Task.Run(Loop);
+        _ = Mchose.FindDock().ContinueWith(_ => { if (Mchose.DockPresent) { lastSent = -1; Push(); Notify(); } });
     }
 
     CancellationTokenSource wake = new();
@@ -61,6 +62,9 @@ public sealed class Rgb
                 }
                 else delay = Math.Min(60, delay * 2);
             }
+            var hadDock = Mchose.DockPresent;
+            await Mchose.FindDock();
+            if (Mchose.DockPresent && !hadDock) { lastSent = -1; Push(); Notify(); }
             try { await Task.Delay(TimeSpan.FromSeconds(Connected ? 15 : delay), wake.Token); }
             catch { wake = new CancellationTokenSource(); delay = 5; }
             if (Connected && !await Ping()) Disconnect();
@@ -89,7 +93,12 @@ public sealed class Rgb
 
     public void SetBrightness(int v) { S.RgbBrightness = Math.Clamp(v, 0, 100); S.Save(); lastSent = -1; Push(); }
 
-    void Notify() => System.Windows.Application.Current?.Dispatcher.InvokeAsync(() => Changed?.Invoke());
+    void Notify()
+    {
+        System.Windows.Application.Current?.Dispatcher.InvokeAsync(() => Changed?.Invoke());
+        // Mac в той же сети может управлять подсветкой — сообщаем ему новое состояние
+        if (Connected || Mchose.DockPresent) { LanPresence.Shared.AnnounceRgb(); LanPresence.Shared.SendRgbState(); }
+    }
 
     /// Применить текущий режим
     void Push()
@@ -109,7 +118,8 @@ public sealed class Rgb
 
     void Send(Color c, int throttleMs = 0)
     {
-        if (!Connected) return;
+        // док-станция MCHOSE работает и без OpenRGB
+        if (!Connected && !Mchose.DockPresent) return;
         var k = S.RgbBrightness / 100.0;
         var rgb = ((int)(c.R * k) << 16) | ((int)(c.G * k) << 8) | (int)(c.B * k);
         if (rgb == lastSent && pending < 0) return;
@@ -204,6 +214,7 @@ public sealed class Rgb
 
     async Task SetAll(int rgb)
     {
+        if (Mchose.DockPresent) await Mchose.SetDockColor(rgb);
         await gate.WaitAsync();
         try
         {

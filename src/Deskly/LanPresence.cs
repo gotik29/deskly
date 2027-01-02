@@ -78,6 +78,15 @@ public sealed class LanPresence
             if (theirSince > since) ScreenSync.Shared.Stop(byRemote: true);
             else Send(new JsonObject { ["cmd"] = "stop-screen", ["since"] = since });
         }
+        // управление подсветкой ПК с Mac: {"cmd":"rgb","mode":"off|color|lamp|screen","color":0xRRGGBB}
+        if (m["cmd"]?.ToString() == "rgb" && m["to"]?.ToString() is { } to && to == Environment.MachineName)
+        {
+            var r = Rgb.Shared;
+            if (m["color"] is JsonValue cv && cv.TryGetValue<int>(out var rgbc)) r.SetColor(rgbc);
+            else if (m["mode"]?.ToString() is { } mode && mode is "off" or "color" or "lamp" or "screen") r.SetMode(mode);
+            App.Trace($"подсветка: команда с «{host}»");
+            SendRgbState();
+        }
         if (m["screen"] is JsonValue sv && sv.TryGetValue<bool>(out var screen))
         {
             if (screen) { RemoteScreen = (host, os); expiry = DateTime.Now.AddSeconds(25); }
@@ -113,6 +122,30 @@ public sealed class LanPresence
         foreach (var (k, v) in extra) m[k] = v?.DeepClone();
         var data = Encoding.UTF8.GetBytes(m.ToJsonString());
         try { u.Send(data, data.Length, new IPEndPoint(IPAddress.Broadcast, Port)); } catch { }
+    }
+
+    System.Threading.Timer? rgbBeat;
+
+    /// Подсветка ПК доступна — раз в 10 с сообщаем её состояние (чтобы Mac мог ею управлять)
+    public void AnnounceRgb()
+    {
+        Start();
+        rgbBeat ??= new System.Threading.Timer(_ => SendRgbState(), null, 1000, 10000);
+    }
+
+    public void SendRgbState()
+    {
+        var r = Rgb.Shared;
+        if (!r.Connected && !Mchose.DockPresent) return;
+        var s = Home.Shared.Settings;
+        Send(new JsonObject
+        {
+            ["rgbState"] = new JsonObject
+            {
+                ["mode"] = s.RgbMode, ["color"] = s.RgbColor,
+                ["devices"] = r.Devices.Count + (Mchose.DockPresent ? 1 : 0),
+            },
+        });
     }
 
     /// Подпись для интерфейса

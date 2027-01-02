@@ -1,5 +1,14 @@
 # Deskly для Windows — журнал изменений
 
+## 1.6
+
+- **Заряд мышей Ajazz** через приёмник 2,4 ГГц и док-станцию: AJ159 APEX (док), AJ159, AJ139 V2 MC. Протоколы — из открытых проектов [aj159-apex-battery-monitor](https://github.com/I-Crazy-Demon/aj159-apex-battery-monitor), [aj159-battery](https://github.com/Ahmed-Samir69/aj159-battery), [aj139-battery-tray](https://github.com/DiogoSaraiva14/aj139-battery-tray) (MIT).
+- **Заряд наушников MCHOSE** (V9 Turbo / Turbo+, V9 Pro, X9 и др.) через приёмник; «спят» и «заряжаются» — тоже. По [MCHOSE_Battery_Tray](https://github.com/BlastOff313/MCHOSE_Battery_Tray) и [mchose-hub](https://github.com/spa-skyson/mchose-hub) (MIT).
+- **Подсветка док-станции MCHOSE V9 Turbo+** — в «Подсветке компьютера», вместе с вентиляторами (работает и без OpenRGB).
+- **Подсветкой ПК можно управлять с Mac** — режим и любимые цвета (Deskly 3.3 и новее, та же домашняя сеть).
+- **Заряд: лишние устройства можно скрыть** (крестик у устройства; «Скрыто: N · показать» — вернуть).
+- «Рабочее место» — без лампы на мониторе (она — в Умном доме и в виджете).
+
 ## 1.5 — круг оптимизации (15 проверок кода, 15 интерфейса, GitHub)
 
 **Исправлено**

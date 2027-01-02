@@ -451,7 +451,7 @@ public sealed class BatteryWidget : DesktopWidget
         var head = new DockPanel { Margin = new Thickness(0, 0, 0, 12) };
         head.Children.Add(Text("Заряд устройств", 13, FontWeights.SemiBold));
         p.Children.Add(head);
-        var list = Batteries.Shared.Items;
+        var list = Batteries.Shared.Visible;
         if (list.Count == 0)
         {
             p.Children.Add(Text(Batteries.Shared.Loaded ? "Нет устройств с данными о заряде" : "Ищу устройства…", 13, null, Dim));

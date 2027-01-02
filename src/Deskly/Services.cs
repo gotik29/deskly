@@ -104,6 +104,8 @@ public sealed class Settings
     public int RgbColor { get; set; } = 0x8B5CF6;
     public int RgbBrightness { get; set; } = 100;
     public string RgbHost { get; set; } = "127.0.0.1";
+    /// Устройства, которые не показывать в «Заряде» (телефоны, чужие наушники…)
+    public List<string> HiddenBatteries { get; set; } = new();
     public int RgbPort { get; set; } = 6742;
     public double WidgetLeft { get; set; } = double.NaN;
     public double WidgetTop { get; set; } = double.NaN;

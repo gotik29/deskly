@@ -17,6 +17,23 @@ public sealed class Batteries
     public sealed record Item(string Name, int Percent, string Glyph, bool Charging);
 
     public List<Item> Items { get; private set; } = new();
+    /// Без скрытых пользователем
+    public List<Item> Visible => Items.Where(i => !Home.Shared.Settings.HiddenBatteries.Contains(i.Name)).ToList();
+
+    public void Hide(string name)
+    {
+        var h = Home.Shared.Settings.HiddenBatteries;
+        if (!h.Contains(name)) h.Add(name);
+        Home.Shared.Settings.Save();
+        Changed?.Invoke();
+    }
+
+    public void ShowAll()
+    {
+        Home.Shared.Settings.HiddenBatteries.Clear();
+        Home.Shared.Settings.Save();
+        Changed?.Invoke();
+    }
     public bool Loaded { get; private set; }
     public event Action? Changed;
 
@@ -29,12 +46,15 @@ public sealed class Batteries
     public void Start()
     {
         if (Interlocked.Increment(ref subscribers) == 1)
+        {
+            Ajazz.Listen();   // AJ139 сам присылает заряд раз в минуту — слушаем приёмник
             timer = new System.Threading.Timer(_ => _ = Refresh(), null, 0, 60_000);
+        }
     }
 
     public void Stop()
     {
-        if (Interlocked.Decrement(ref subscribers) <= 0) { subscribers = 0; timer?.Dispose(); timer = null; }
+        if (Interlocked.Decrement(ref subscribers) <= 0) { subscribers = 0; timer?.Dispose(); timer = null; Ajazz.StopListening(); }
     }
 
     int busy;
@@ -89,7 +109,11 @@ public sealed class Batteries
             }
             catch { }
 
-            // 3) батарея ноутбука
+            // 3) мыши Ajazz и наушники MCHOSE — свои протоколы через приёмник 2,4 ГГц
+            foreach (var i in await Ajazz.Read()) Put(found, i);
+            foreach (var i in await Mchose.Read()) Put(found, i);
+
+            // 4) батарея ноутбука
             var ps = System.Windows.Forms.SystemInformation.PowerStatus;
             if (ps.BatteryChargeStatus != System.Windows.Forms.BatteryChargeStatus.NoSystemBattery && ps.BatteryLifePercent is >= 0 and <= 1)
                 Put(found, new Item("Этот компьютер", (int)Math.Round(ps.BatteryLifePercent * 100), "\uE83F", ps.PowerLineStatus == System.Windows.Forms.PowerLineStatus.Online));
