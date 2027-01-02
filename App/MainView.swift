@@ -59,6 +59,8 @@ struct MainView: View {
             scroller {
                 VStack(alignment: .leading, spacing: 2) {
                     item(.home, model.skipYandex ? "Рабочее место" : "Весь дом", model.skipYandex ? "desktopcomputer" : "house.fill")
+                    // компьютер с Windows: включение, рабочий стол, подсветка ПК
+                    item(.computer, "Компьютер", "pc")
                     if !model.skipYandex {
                     if !favorites.isEmpty { item(.favorites, "Избранное", "star.fill") }
                     if let info = model.info, !(info.scenarios ?? []).filter({ $0.isActive != false }).isEmpty {
@@ -136,7 +138,7 @@ struct MainView: View {
         case .widgetDevices:
             WidgetDevicesView { section = .settings }.frame(maxWidth: 760).frame(maxWidth: .infinity)
         case .pcGroup:
-            WidgetDevicesView(mode: .pc) { section = .settings }.frame(maxWidth: 760).frame(maxWidth: .infinity)
+            WidgetDevicesView(mode: .pc) { section = .computer }.frame(maxWidth: 760).frame(maxWidth: .infinity)
         default:
             scroller {
                 VStack(alignment: .leading, spacing: 26) {
@@ -169,8 +171,8 @@ struct MainView: View {
         HStack(alignment: .center, spacing: 12) {
             Text(title).font(.system(size: 30, weight: .bold, design: .rounded))
             Spacer()
-            if let info = model.info, !model.skipYandex { summary(info) }
-            if !model.skipYandex { AllColorsButton() }
+            if let info = model.info, !model.skipYandex, section != .computer { summary(info) }
+            if !model.skipYandex, section != .computer { AllColorsButton() }
             if model.loading { ProgressView().controlSize(.small) }
             CircleButton(symbol: "arrow.clockwise", help: "Обновить") { Task { await model.refresh() } }
         }
@@ -201,7 +203,9 @@ struct MainView: View {
     }
 
     @ViewBuilder private var sectionBody: some View {
-        if let info = model.info, !model.skipYandex {
+        if section == .computer {
+            ComputerPage { section = .pcGroup }
+        } else if let info = model.info, !model.skipYandex {
             switch section {
             case .home:
                 if SharedStore.pcConfig.isSet {
@@ -220,7 +224,6 @@ struct MainView: View {
                         }
                     }
                 }
-                RemoteRgbCard()
                 if !favorites.isEmpty { block("Избранное", symbol: "star.fill", devices: favorites) }
                 ForEach(info.devicesByRoom(\.canToggle), id: \.title) { room in
                     VStack(alignment: .leading, spacing: 12) {
@@ -254,7 +257,6 @@ struct MainView: View {
             VStack(alignment: .leading, spacing: 14) {
                 if SharedStore.pcConfig.isSet { PCTile().frame(maxWidth: 360) }
                 if !model.skipYandex { NoYandexCard { section = .token } }
-                RemoteRgbCard()
             }
         } else if model.loading {
             ProgressView().frame(maxWidth: .infinity).padding(.top, 60)
@@ -417,6 +419,47 @@ struct NoYandexCard: View {
         }
         .padding(18)
         .frame(maxWidth: 620, alignment: .leading)
+        .background(TileBackground(isOn: false, radius: 16))
+    }
+}
+
+/// Раздел «Компьютер»: включение и рабочий стол ПК, «Вместе с ПК», подсветка ПК (Deskly на Windows)
+struct ComputerPage: View {
+    @EnvironmentObject private var model: HomeModel
+    @ObservedObject private var lan = LanPresence.shared
+    let openGroup: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            if SharedStore.pcConfig.isSet {
+                HStack(spacing: 14) {
+                    PCTile().frame(maxWidth: 360)
+                    if let info = model.info, !model.skipYandex { PCGroupTile(info: info, open: openGroup).frame(maxWidth: 360) }
+                }
+            } else {
+                hint("desktopcomputer", "Включение ПК не настроено",
+                     "Укажите MAC-адрес и IP компьютера в Настройки → Компьютер — и включайте его отсюда одним нажатием.")
+            }
+            if lan.remoteRgb != nil {
+                RemoteRgbCard()
+            } else {
+                hint("rainbow", "Подсветка ПК",
+                     "Появится здесь, когда на компьютере с Windows запущен Deskly (1.6 или новее) с OpenRGB или док-станцией MCHOSE — в той же домашней сети.")
+            }
+        }
+    }
+
+    private func hint(_ symbol: String, _ title: String, _ text: String) -> some View {
+        HStack(alignment: .top, spacing: 14) {
+            Image(systemName: symbol).font(.system(size: 18, weight: .semibold)).foregroundStyle(HomeStyle.coral)
+                .frame(width: 40, height: 40).background(Circle().fill(HomeStyle.text.opacity(0.06)))
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(.system(size: 14, weight: .semibold)).foregroundStyle(HomeStyle.text)
+                Text(text).font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: 520, alignment: .leading)
         .background(TileBackground(isOn: false, radius: 16))
     }
 }

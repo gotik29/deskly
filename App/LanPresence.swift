@@ -92,6 +92,7 @@ final class LanPresence: ObservableObject {
     }
 
     private func handle(_ m: [String: Any]) {
+        syncLog.debug("LanPresence: пакет \(m.keys.sorted().joined(separator: ","), privacy: .public)")
         guard m["deskly"] != nil, let id = m["id"] as? String, id != me else { return }
         // другая лампа — не наше дело
         if let lamp = m["lamp"] as? String, let mine = YeelightLAN.host, !lamp.isEmpty, lamp != mine { return }
@@ -108,6 +109,7 @@ final class LanPresence: ObservableObject {
             if theirSince > since { ScreenSync.shared.stopByRemote() }
             else { send(["cmd": "stop-screen", "since": since]) }
         }
+        if m["rgbState"] != nil { syncLog.info("LanPresence: rgbState от \(host, privacy: .public): \(String(describing: m["rgbState"]), privacy: .public)") }
         if let st = m["rgbState"] as? [String: Any] {
             remoteRgb = RemoteRgb(host: host, mode: st["mode"] as? String ?? "none", color: st["color"] as? Int ?? 0,
                                   effect: st["effect"] as? String ?? "wave", devices: st["devices"] as? Int ?? 0, at: Date())
