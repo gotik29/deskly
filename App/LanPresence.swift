@@ -13,7 +13,7 @@ final class LanPresence: ObservableObject {
     @Published private(set) var remoteScreen: (host: String, os: String)?
 
     /// Подсветка ПК на Windows, которой можно управлять отсюда
-    struct RemoteRgb: Equatable { var host: String; var mode: String; var color: Int; var devices: Int; var at: Date }
+    struct RemoteRgb: Equatable { var host: String; var mode: String; var color: Int; var effect: String; var devices: Int; var at: Date }
     @Published private(set) var remoteRgb: RemoteRgb?
 
     private let port: UInt16 = 47291
@@ -110,7 +110,7 @@ final class LanPresence: ObservableObject {
         }
         if let st = m["rgbState"] as? [String: Any] {
             remoteRgb = RemoteRgb(host: host, mode: st["mode"] as? String ?? "none", color: st["color"] as? Int ?? 0,
-                                  devices: st["devices"] as? Int ?? 0, at: Date())
+                                  effect: st["effect"] as? String ?? "wave", devices: st["devices"] as? Int ?? 0, at: Date())
         }
         if let screen = m["screen"] as? Bool {
             if screen { remoteScreen = (host, os); expiry = Date().addingTimeInterval(25) }
@@ -135,9 +135,10 @@ final class LanPresence: ObservableObject {
     }
 
     /// Управление подсветкой ПК: режим или цвет (ПК отвечает новым состоянием)
-    func sendRgb(mode: String? = nil, color: Int? = nil) {
+    func sendRgb(mode: String? = nil, color: Int? = nil, effect: String? = nil) {
         guard let r = remoteRgb else { return }
         var m: [String: Any] = ["cmd": "rgb", "to": r.host]
+        if let effect { m["effect"] = effect; remoteRgb?.effect = effect; remoteRgb?.mode = "effect" }
         if let mode { m["mode"] = mode; remoteRgb?.mode = mode }
         if let color { m["color"] = color; remoteRgb?.color = color; remoteRgb?.mode = "color" }
         send(m)
@@ -167,7 +168,7 @@ struct RemoteRgbCard: View {
                     Text("«\(r.host)»").font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
                 }
                 HStack(spacing: 6) {
-                    ForEach([("off", "Выкл"), ("color", "Цвет"), ("lamp", "Как лампа"), ("screen", "Экран")], id: \.0) { id, title in
+                    ForEach([("off", "Выкл"), ("color", "Цвет"), ("effect", "Эффект"), ("lamp", "Лампа"), ("screen", "Экран")], id: \.0) { id, title in
                         let sel = r.mode == id
                         Button { lan.sendRgb(mode: id) } label: {
                             Text(title).font(.system(size: 12, weight: .semibold)).foregroundStyle(sel ? .white : HomeStyle.text)
@@ -176,6 +177,21 @@ struct RemoteRgbCard: View {
                                 .overlay(Capsule().strokeBorder(sel ? Color.clear : HomeStyle.border, lineWidth: 1))
                         }
                         .buttonStyle(.plain)
+                    }
+                }
+                if r.mode == "effect" {
+                    // эффекты рисует Deskly на Windows
+                    HStack(spacing: 6) {
+                        ForEach([("wave", "Волна"), ("rainbow", "Радуга"), ("breath", "Дыхание"), ("flow", "Переливы"), ("fire", "Огонь"), ("neon", "Неон")], id: \.0) { id, title in
+                            let sel = r.effect == id
+                            Button { lan.sendRgb(effect: id) } label: {
+                                Text(title).font(.system(size: 11, weight: .semibold)).foregroundStyle(sel ? .white : HomeStyle.text)
+                                    .lineLimit(1).minimumScaleFactor(0.8)
+                                    .frame(maxWidth: .infinity).frame(height: 26)
+                                    .background(Capsule().fill(sel ? HomeStyle.violet : HomeStyle.text.opacity(0.06)))
+                            }
+                            .buttonStyle(.plain)
+                        }
                     }
                 }
                 HStack(spacing: 9) {
