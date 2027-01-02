@@ -24,15 +24,22 @@ public static class Sensors
     static bool IsAdmin => new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator);
 
     /// Включить: перезапуск себя с правами администратора в режиме установки
+    /// Когда нажали «Включить датчики» (для надписи «Включаю…»); null — не ставим
+    public static DateTime? InstallingSince { get; private set; }
+    /// В запросе прав нажали «Нет»
+    public static bool Declined { get; private set; }
+
     public static bool Enable()
     {
+        if (InstallingSince is { } s && (DateTime.Now - s).TotalSeconds < 120) return true;   // уже ставим — второй запрос не нужен
         try
         {
             var exe = Environment.ProcessPath!;
             Process.Start(new ProcessStartInfo(exe, "--install-sensors") { UseShellExecute = true, Verb = "runas" });
+            InstallingSince = DateTime.Now; Declined = false;
             return true;
         }
-        catch (Exception e) { App.Trace("датчики: отказ — " + e.Message); return false; }   // нажали «Нет» в запросе прав
+        catch (Exception e) { App.Trace("датчики: отказ — " + e.Message); Declined = true; return false; }   // нажали «Нет» в запросе прав
     }
 
     /// Режим установки (уже с правами администратора): драйвер PawnIO, задача при входе, запуск помощника

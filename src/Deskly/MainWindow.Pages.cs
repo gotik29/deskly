@@ -113,7 +113,7 @@ public sealed partial class MainWindow
     UIElement PcCard()
     {
         var m = SysMon.Shared;
-        var s = new StackPanel { Width = 380 };
+        var s = new StackPanel { Width = 340 };
         s.Children.Add(Head("\uE9D9", "Компьютер"));
         UIElement Row(string title, string value, double pct, Color c)
         {
@@ -147,8 +147,18 @@ public sealed partial class MainWindow
                 gf.Children.Add(Ui.Label("Вентилятор видеокарты", 13, null, Ui.Secondary));
                 s.Children.Add(gf);
             }
-            s.Children.Add(Ui.Wrap("Температура процессора, обороты и управление вентиляторами — встроенными датчиками Deskly. Один раз Windows спросит разрешение: Deskly поставит драйвер датчиков PawnIO (подписанный) и дальше будет включать их сам.", 12.5));
-            var en = Ui.Pill("Включить датчики", () => { if (Sensors.Enable()) SysMon.Shared.FanMode = null; }, true, "\uE9D9", 38);
+            if (Sensors.InstallingSince is { } since && (DateTime.Now - since).TotalSeconds < 120)
+            {
+                // после «Включить датчики»: ставим драйвер и помощника — ждём первого ответа
+                s.Children.Add(Ui.Label("Включаю датчики…", 15, FontWeights.SemiBold));
+                s.Children.Add(Ui.Wrap("Ставлю драйвер датчиков и запускаю помощника — обычно до минуты.", 12));
+                return Card(s);
+            }
+            var intro = Ui.Wrap("Температура процессора, обороты и скорость вентиляторов — встроенными датчиками. Windows один раз спросит разрешение.", 12.5);
+            intro.ToolTip = "Deskly поставит подписанный драйвер датчиков PawnIO (его же используют Fan Control и LibreHardwareMonitor) и дальше будет включать датчики сам при входе в Windows.";
+            s.Children.Add(intro);
+            if (Sensors.Declined) s.Children.Add(Ui.Wrap("Разрешение не дано — нажмите ещё раз и выберите «Да».", 12, Ui.Warning));
+            var en = Ui.Pill("Включить датчики", () => { Sensors.Enable(); pcHost!.Content = PcCard(); }, true, "\uE9D9", 38);
             en.HorizontalAlignment = HorizontalAlignment.Left; en.Margin = new Thickness(0, 12, 0, 0);
             s.Children.Add(en);
             var alt = Ui.Wrap("Или через LibreHardwareMonitor, если она у вас уже есть: " + SysMon.LhmHint, 11.5);
@@ -253,9 +263,11 @@ public sealed partial class MainWindow
     {
         var r = Rgb.Shared;
         var set = home.Settings;
-        var s = new StackPanel { Width = 380 };
+        var s = new StackPanel { Width = 340 };
         var dockNote = Mchose.DockPresent ? (r.Connected ? " + док MCHOSE" : "док MCHOSE") : "";
-        s.Children.Add(Head("\uE790", "Подсветка компьютера", Ui.Value(r.Connected ? Devices(r.Devices.Count) + dockNote : Mchose.DockPresent ? dockNote : "не подключено")));
+        s.Children.Add(Head("\uE790", "Подсветка ПК"));
+        var sub = Ui.Label(r.Connected ? Devices(r.Devices.Count) + dockNote : Mchose.DockPresent ? dockNote : "не подключено", 12, null, Ui.Secondary);
+        sub.Margin = new Thickness(2, -8, 0, 12); s.Children.Add(sub);
         if (!r.Connected && !Mchose.DockPresent)
         {
             s.Children.Add(Ui.Label("OpenRGB не запущен", 18, FontWeights.SemiBold));
@@ -285,7 +297,7 @@ public sealed partial class MainWindow
         s.Children.Add(modes);
         var hint = set.RgbMode switch
         {
-            "lamp" => "Подсветка повторяет заднюю часть лампы на мониторе.",
+            "lamp" => home.Lamp.Reachable ? "Подсветка повторяет заднюю часть лампы на мониторе." : "Лампа на мониторе не найдена в сети — подсветка погашена.",
             "screen" => "Подсветка повторяет цвета экрана — как фоновая подсветка за монитором.",
             "off" => "Подсветка выключена.",
             "effect" => "Эффект рисует Deskly — одинаково и синхронно на всех устройствах.",
@@ -308,17 +320,26 @@ public sealed partial class MainWindow
             s.Children.Add(fx);
             s.Children.Add(Section("Скорость", Ui.BrightnessBar(set.RgbSpeed, Palette.Violet, v => r.SetSpeed(v), 8)));
         }
-        var boot = new DockPanel { Margin = new Thickness(0, 16, 0, 0) };
+        // цвет нужен в режиме «Цвет» и в эффектах одного цвета (дыхание, заполнение)
+        var usesColor = set.RgbMode == "color" || set.RgbMode == "effect" && set.RgbEffect is "breath" or "fill";
+        if (usesColor || set.RgbMode is "none" or "off")
+        {
+            var cap = set.RgbMode is "none" or "off" ? "Цвет (включит режим «Цвет»)" : "Любимые";
+            s.Children.Add(Section(cap, Ui.Favorites(set.FavoriteColors, c => { r.SetColor(Palette.ToRgb(c)); Render(); }, 32, () => FavoriteEditor.Open(this), 8)));
+            s.Children.Add(Section("Цвет", Ui.Spectrum(true, c => { r.SetColor(Palette.ToRgb(c)); Render(); }, null, 32, false,
+                usesColor ? Ui.HuePosition(Palette.FromRgb(set.RgbColor)) : null)));
+        }
+        if (set.RgbMode != "off")
+            s.Children.Add(Section("Яркость", Ui.BrightnessBar(set.RgbBrightness, Palette.FromRgb(set.RgbColor), v => r.SetBrightness(v), 8)));
+        var boot = new DockPanel { Margin = new Thickness(0, 18, 0, 0) };
         var bsw = Ui.Switch(set.RgbStartup, v => { set.RgbStartup = v; set.Save(); Render(); }); DockPanel.SetDock(bsw, Dock.Right); boot.Children.Add(bsw);
+        var show = Ui.Circle("\uE768", () => r.ShowWelcome(), "Показать сейчас", 30); show.Margin = new Thickness(0, 0, 10, 0);
+        DockPanel.SetDock(show, Dock.Right); boot.Children.Add(show);
         var bt = new StackPanel();
         bt.Children.Add(Ui.Label("Красиво при включении", 13.5, FontWeights.SemiBold));
-        bt.Children.Add(Ui.Label("Волна света по вентиляторам при запуске компьютера", 11.5, null, Ui.Secondary));
+        bt.Children.Add(Ui.Label(set.RgbMode == "none" ? "Заработает, когда выберете режим" : "Волна света при запуске Deskly (вместе с Windows)", 11.5, null, Ui.Secondary));
         boot.Children.Add(bt);
         s.Children.Add(boot);
-        s.Children.Add(Section("Любимые", Ui.Favorites(set.FavoriteColors, c => { r.SetColor(Palette.ToRgb(c)); Render(); }, 32, () => FavoriteEditor.Open(this), 8)));
-        s.Children.Add(Section("Цвет", Ui.Spectrum(true, c => { r.SetColor(Palette.ToRgb(c)); Render(); }, null, 32, false,
-            set.RgbMode == "color" ? Ui.HuePosition(Palette.FromRgb(set.RgbColor)) : null)));
-        s.Children.Add(Section("Яркость", Ui.BrightnessBar(set.RgbBrightness, Palette.FromRgb(set.RgbColor), v => r.SetBrightness(v), 8)));
         if (r.Devices.Count > 0)
         {
             var names = Ui.Wrap(string.Join(" · ", r.Devices.Select(d => d.Name)), 11.5);
@@ -330,7 +351,7 @@ public sealed partial class MainWindow
 
     UIElement BatteryCard()
     {
-        var s = new StackPanel { Width = 320 };
+        var s = new StackPanel { Width = 300 };
         s.Children.Add(Head("\uE83F", "Заряд устройств"));
         var list = Batteries.Shared.Visible;
         var hidden = Batteries.Shared.Items.Count - list.Count;
@@ -354,6 +375,9 @@ public sealed partial class MainWindow
             var name = b.Name;
             var hide = Ui.Circle("\uE711", () => { Batteries.Shared.Hide(name); Render(); }, "Не показывать", 26, Ui.Secondary);
             hide.Margin = new Thickness(10, 0, 0, 0); hide.VerticalAlignment = VerticalAlignment.Center;
+            // крестик — только при наведении на строку, чтобы не промахнуться
+            hide.Opacity = 0; row.Background = Brushes.Transparent;
+            row.MouseEnter += (_, _) => hide.Opacity = 1; row.MouseLeave += (_, _) => hide.Opacity = 0;
             Grid.SetColumn(hide, 3); row.Children.Add(hide);
             var mid = new StackPanel { Margin = new Thickness(0, 0, 12, 0) };
             mid.Children.Add(Ui.Label(b.Name, 13.5, FontWeights.Medium));
@@ -377,7 +401,7 @@ public sealed partial class MainWindow
     UIElement MusicCard()
     {
         var m = Media.Shared;
-        var s = new StackPanel { Width = 320 };
+        var s = new StackPanel { Width = 300 };
         s.Children.Add(Head("\uE8D6", "Сейчас играет"));
         if (!m.HasSession)
         {
@@ -433,7 +457,7 @@ public sealed partial class MainWindow
         page.Children.Add(actions);
 
         // карточки видов: добавить и шестерёнка — настройки
-        var gallery = new TileGrid { MinTile = 250, TileHeight = 200, Margin = new Thickness(0, 0, 0, 30) };
+        var gallery = new TileGrid { MinTile = 250, TileHeight = 232, Margin = new Thickness(0, 0, 0, 30) };
         foreach (var kind in WidgetManager.Kinds)
         {
             if (kind == "home" && !home.SmartHome) continue;
@@ -462,6 +486,13 @@ public sealed partial class MainWindow
             var card = Ui.CardBox(c, 18, 20);
             if (count > 0) card.BorderBrush = new SolidColorBrush(Color.FromArgb(0x66, Palette.Coral.R, Palette.Coral.G, Palette.Coral.B));
             Ui.Lift(card);
+            // клик по карточке: есть на столе — настройки, нет — добавить
+            card.Cursor = Cursors.Hand;
+            card.MouseLeftButtonUp += (_, e) =>
+            {
+                if (e.Handled || e.OriginalSource is DependencyObject o && InsideControl(o)) return;
+                if (s.Widgets.Any(w => w.Kind == kind)) WidgetEditor.Open(this, kind); else { WidgetManager.Add(kind); Render(); }
+            };
             gallery.Children.Add(card);
         }
         page.Children.Add(gallery);

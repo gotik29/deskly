@@ -16,10 +16,24 @@ public sealed class WidgetEditor : Window
     readonly string kind;
     string? currentId;
 
+    static readonly Dictionary<string, WidgetEditor> open = new();
+
+    /// Одно окно на вид виджета: повторный вызов — поднять его и переключить на нужный виджет
     public static void Open(Window? owner, string kind, string? id = null)
     {
+        if (open.TryGetValue(kind, out var existing))
+        {
+            if (id != null) existing.currentId = id;
+            existing.Render();
+            if (existing.WindowState == WindowState.Minimized) existing.WindowState = WindowState.Normal;
+            existing.Activate();
+            return;
+        }
         var w = new WidgetEditor(kind) { currentId = id };
-        if (owner != null) w.Owner = owner; else w.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        if (owner != null) w.Owner = owner;
+        else { w.WindowStartupLocation = WindowStartupLocation.CenterScreen; w.ShowInTaskbar = true; }   // без владельца — видно в панели задач
+        open[kind] = w;
+        w.Closed += (_, _) => open.Remove(kind);
         w.Render();
         w.Show(); w.Activate();
     }
@@ -33,7 +47,6 @@ public sealed class WidgetEditor : Window
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         Ui.DarkTitleBar(this);
         KeyDown += (_, e) => { if (e.Key == Key.Escape) Close(); };
-        Render();
     }
 
     Settings S => Home.Shared.Settings;
@@ -111,12 +124,12 @@ public sealed class WidgetEditor : Window
         Preset("Журнал", c => { c.Theme = "clear"; c.Font = "bold"; c.Glow = false; c.Scale = Math.Max(c.Scale, 1.3); });
         p.Children.Add(presets);
 
-        // вид
+        // вид и размер — раздел есть всегда
+        p.Children.Add(Section("Вид и размер"));
         var styles = WidgetManager.Styles(kind);
         if (styles.Count > 0)
         {
-            p.Children.Add(Section("Вид"));
-            p.Children.Add(Line("Вид", Ui.Dropdown(styles.Select(x => (x.Value.ToString(), x.Title)).ToList(), cfg.Style.ToString(), v => { cfg.Style = int.Parse(v); Apply(true); }, 200)));
+            p.Children.Add(Line("Стиль", Ui.Dropdown(styles.Select(x => (x.Value.ToString(), x.Title)).ToList(), cfg.Style.ToString(), v => { cfg.Style = int.Parse(v); Apply(true); }, 200)));
             if (kind == "clock" && cfg.Style is 0 or 3) p.Children.Add(Line("Секунды", Ui.Switch(cfg.Seconds, v => { cfg.Seconds = v; Apply(true); })));
         }
         p.Children.Add(Line("Шрифт", Ui.Dropdown(new List<(string, string)> { ("light", "Тонкий"), ("regular", "Обычный"), ("bold", "Жирный"), ("mono", "Моноширинный") },
@@ -134,7 +147,7 @@ public sealed class WidgetEditor : Window
         p.Children.Add(Section("Фон"));
         p.Children.Add(Line("Фон", Ui.Dropdown(new List<(string, string)>
         {
-            ("auto", "Адаптивный (по обоям)"), ("dark", "Тёмный"), ("light", "Светлый"), ("glass", "Стекло"), ("tint", "В тон акцента"), ("neon", "Неон"), ("clear", "Без фона"),
+            ("auto", "Адаптивный (по обоям)"), ("dark", "Тёмный"), ("light", "Светлый"), ("glass", "Стекло"), ("tint", "В тон акцента"), ("neon", "Чёрный с неоновой рамкой"), ("clear", "Без фона"),
         }, cfg.Theme, v => { cfg.Theme = v; Apply(true); }, 200)));
         if (cfg.Theme != "clear")
         {
@@ -156,7 +169,7 @@ public sealed class WidgetEditor : Window
         p.Children.Add(Section("Цвет и свечение"));
         if (cfg.Theme is not ("neon" or "clear"))
             p.Children.Add(Line("Свечение", Ui.Switch(cfg.Glow, v => { cfg.Glow = v; Apply(); })));
-        p.Children.Add(Ui.Wrap("Цвет акцента — для цифр, полосок и свечения. «Из обоев» подстраивается под картинку рабочего стола.", 12));
+        p.Children.Add(Ui.Wrap("Цвет акцента — для цифр, полосок и свечения. «По обоям» подстраивается под картинку рабочего стола.", 12));
         p.Children.Add(Ui.Spacer(10));
         p.Children.Add(ColorPicker(cfg.Accent, true, cfg.Accent < 0, c => { cfg.Accent = c; Apply(); }));
 
@@ -194,7 +207,7 @@ public sealed class WidgetEditor : Window
             if (glyph != null) g.Children.Add(Ui.Icon(glyph, 12, Brushes.White));
             dots.Children.Add(Ui.Plain(g, act, tip));
         }
-        if (wallpaper) Dot(Wallpaper.Accent, isWallpaper, "Из обоев", () => set(-1), "\uE91B");
+        if (wallpaper) Dot(Wallpaper.Accent, isWallpaper, "По обоям", () => set(-1), "\uE91B");
         var all = Palette12.Concat(Home.Shared.Settings.FavoriteColors).Distinct();
         foreach (var rgb in all) Dot(Palette.FromRgb(rgb), !isWallpaper && current == rgb, "#" + rgb.ToString("X6"), () => set(rgb));
         box.Children.Add(dots);
@@ -231,8 +244,9 @@ public sealed class GridOverlay : Window
     {
         WindowStyle = WindowStyle.None; AllowsTransparency = true; Background = Brushes.Transparent;
         ShowInTaskbar = false; ShowActivated = false; Topmost = false; ResizeMode = ResizeMode.NoResize;
-        var wa = SystemParameters.WorkArea;
-        Left = wa.Left; Top = wa.Top; Width = wa.Width; Height = wa.Height;
+        // на всех мониторах сразу
+        Left = SystemParameters.VirtualScreenLeft; Top = SystemParameters.VirtualScreenTop;
+        Width = SystemParameters.VirtualScreenWidth; Height = SystemParameters.VirtualScreenHeight;
         IsHitTestVisible = false;
         SourceInitialized += (_, _) =>
         {

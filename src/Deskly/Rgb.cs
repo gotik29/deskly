@@ -96,7 +96,9 @@ public sealed class Rgb
     public void SetColor(int rgb)
     {
         S.RgbColor = rgb;
-        if (S.RgbMode is "none" or "off" or "lamp" or "screen" or "effect") { S.RgbMode = "color"; ScreenSync.Shared.WantSamples(false); EnsureEffects(); }
+        // дыхание и заполнение — одного цвета: меняем цвет, эффект оставляем
+        var colorEffect = S.RgbMode == "effect" && S.RgbEffect is "breath" or "fill";
+        if (!colorEffect && S.RgbMode is "none" or "off" or "lamp" or "screen" or "effect") { S.RgbMode = "color"; ScreenSync.Shared.WantSamples(false); EnsureEffects(); }
         S.Save();
         lastSent = -1;
         Push();
@@ -168,6 +170,9 @@ public sealed class Rgb
         EnsureEffects();
         Notify();
     }
+
+    /// «Показать сейчас» — проиграть приветствие
+    public void ShowWelcome() { if (Connected || Mchose.DockPresent) PlayWelcome(); }
 
     public void SetSpeed(int v) { S.RgbSpeed = Math.Clamp(v, 0, 100); S.Save(); }
 

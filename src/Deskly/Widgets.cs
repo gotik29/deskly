@@ -558,7 +558,8 @@ public sealed class RgbWidget : DesktopWidget
         var s = home.Settings;
         var p = new StackPanel { Width = 300 };
         var head = new DockPanel { Margin = new Thickness(0, 0, 0, 12) };
-        var status = Text(r.Connected ? $"{r.Devices.Count} {Words.Plural(r.Devices.Count, "устройство", "устройства", "устройств")}" : "OpenRGB не запущен", 12, null, Dim);
+        var ok = r.Connected || Mchose.DockPresent;
+        var status = Text(r.Connected ? $"{r.Devices.Count} {Words.Plural(r.Devices.Count, "устройство", "устройства", "устройств")}" + (Mchose.DockPresent ? " + док" : "") : Mchose.DockPresent ? "док MCHOSE" : "OpenRGB не запущен", 12, null, Dim);
         DockPanel.SetDock(status, Dock.Right); head.Children.Add(status);
         head.Children.Add(Text("Подсветка ПК", 13, FontWeights.SemiBold));
         p.Children.Add(head);
@@ -572,13 +573,29 @@ public sealed class RgbWidget : DesktopWidget
                 Height = 30, CornerRadius = new CornerRadius(15), Margin = new Thickness(0, 0, 6, 0),
                 Background = sel ? new SolidColorBrush(Accent) : Track,
                 Child = new TextBlock { Text = title, FontSize = 11.5, FontWeight = FontWeights.SemiBold, Foreground = sel ? Brushes.White : Fore, FontFamily = WFont, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
-                Opacity = r.Connected ? 1 : 0.4,
+                Opacity = ok ? 1 : 0.4,
             };
-            modes.Children.Add(Ui.Plain(b, () => r.SetMode(id)));
+            var btn = Ui.Plain(b, () => r.SetMode(id)); btn.IsEnabled = ok;
+            modes.Children.Add(btn);
         }
         p.Children.Add(modes);
         // без OpenRGB кнопки ничего не сделают — говорим, что нужно
-        if (!r.Connected)
+        if (s.RgbMode == "effect" && ok)
+        {
+            // эффект — короткий ряд выбора
+            var fx = new WrapPanel();
+            foreach (var (id, title) in Rgb.Effects)
+            {
+                var sel = s.RgbEffect == id;
+                var b = new Border { Height = 26, Padding = new Thickness(10, 0, 10, 0), CornerRadius = new CornerRadius(13), Margin = new Thickness(0, 0, 6, 6),
+                    Background = sel ? new SolidColorBrush(Accent) : Track,
+                    Child = new TextBlock { Text = title, FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = sel ? Brushes.White : Fore, FontFamily = WFont, VerticalAlignment = VerticalAlignment.Center } };
+                fx.Children.Add(Ui.Plain(b, () => r.SetEffect(id)));
+            }
+            p.Children.Add(fx);
+            return p;
+        }
+        if (!ok)
         {
             p.Children.Add(new TextBlock { Text = "Запустите OpenRGB и включите SDK Server — Deskly подключится сам.", TextWrapping = TextWrapping.Wrap, Foreground = Dim, FontFamily = WFont, FontSize = 11, Margin = new Thickness(0, 0, 0, 8) });
             return p;

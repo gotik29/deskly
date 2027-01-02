@@ -42,6 +42,7 @@ public abstract class DesktopWidget : Window
             try { DragMove(); } catch { }
             Snap();
             WidgetManager.ShowGrid(false);
+            WidgetManager.FocusBar();   // в режиме «Расставить» Esc/«Готово» снова работают
             if (Config.Theme == "auto") Render();   // новое место — новый цвет под виджетом
         };
         MouseRightButtonUp += (_, e) => { Menu(); e.Handled = true; };
@@ -82,10 +83,11 @@ public abstract class DesktopWidget : Window
         var s = home.Settings;
         if (s.SnapToGrid && s.GridSize > 1)
         {
-            var wa = SystemParameters.WorkArea;
+            // сетка — от левого верхнего угла всех мониторов, как рисуется на столе
+            double ox = SystemParameters.VirtualScreenLeft, oy = SystemParameters.VirtualScreenTop;
             var g = s.GridSize;
-            Left = Math.Round((Left - wa.Left) / g) * g + wa.Left;
-            Top = Math.Round((Top - wa.Top) / g) * g + wa.Top;
+            Left = Math.Round((Left - ox) / g) * g + ox;
+            Top = Math.Round((Top - oy) / g) * g + oy;
         }
         if (Config.Left != Left || Config.Top != Top) { Config.Left = Left; Config.Top = Top; s.Save(); }
     }
@@ -226,7 +228,8 @@ public abstract class DesktopWidget : Window
             list.Children.Add(Ui.Plain(b, () => { popup.IsOpen = false; act(); }));
         }
         Add("\uE713", "Настроить этот виджет", () => WidgetEditor.Open(null, Config.Kind, Config.Id));
-        Add("\uE8A9", "Все виджеты…", () => App.Current.ShowWidgets());
+        Add("\uE8A9", "Расставить на столе", () => { if (System.Windows.Application.Current.MainWindow is Window mw) WidgetManager.Arrange(mw); else App.Current.ShowWidgets(); });
+        Add("\uE80F", "Все виджеты…", () => App.Current.ShowWidgets());
         Add("\uE711", "Убрать с рабочего стола", () => WidgetManager.Remove(Config.Id));
         popup.IsOpen = true;
     }
@@ -274,7 +277,7 @@ public static class WidgetManager
 
     public static List<(int Value, string Title)> Styles(string kind) => kind switch
     {
-        "clock" => new() { (0, "Крупные цифры"), (1, "Строгие"), (2, "Стрелки"), (3, "Неон"), (4, "День недели"), (5, "Минимал"), (6, "Типографика"), (7, "Карточка даты") },
+        "clock" => new() { (0, "Крупные цифры"), (1, "Строгие"), (2, "Стрелки"), (3, "Неоновые цифры"), (4, "День недели"), (5, "Одной строкой"), (6, "Типографика"), (7, "Карточка даты") },
         "music" => new() { (0, "Полный"), (1, "Только диаграмма"), (2, "Мини-строка"), (3, "Крупная обложка") },
         "system" => new() { (0, "Кольца"), (1, "Полоски"), (2, "График"), (3, "Строка") },
         "fans" => new() { (0, "С режимами"), (1, "Компактный") },
@@ -366,6 +369,8 @@ public static class WidgetManager
         }
         else { grid?.Close(); grid = null; }
     }
+
+    public static void FocusBar() { if (arranging) bar?.Activate(); }
 
     /// Режим «Расставить на столе»: окно Deskly сворачивается, видна сетка, сверху — «Готово»
     public static void Arrange(Window main)
