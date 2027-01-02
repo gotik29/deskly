@@ -47,6 +47,8 @@ final class Yeelight: ObservableObject {
     private func gotReply() {
         lastReply = .now
         retryDelay = 1
+        hostCleared = false
+        hostCleared = false
     }
 
     /// Присваиваем только изменившееся: каждое присваивание @Published перерисовывает все окна
@@ -74,6 +76,7 @@ final class Yeelight: ObservableObject {
     private var connectTask: Task<Void, Never>?
     private var retryTask: Task<Void, Never>?
     private var retryDelay = 1.0
+    private var hostCleared = false
     /// Переспросы состояния задней части: номер запроса → было ли изменение «чужим»
     private var bgChecks: [Int: Bool] = [:]
     private var bgCheckID = 7000
@@ -194,7 +197,8 @@ final class Yeelight: ObservableObject {
         // не долбим лампу: 2, 4, 8… до 30 с, пока не ответит
         retryDelay = min(30, retryDelay * 2)
         // три неудачи подряд — роутер мог выдать лампе новый адрес: в следующий раз ищем заново
-        if retryDelay >= 16 { YeelightLAN.host = nil }
+        // сбрасываем адрес один раз за серию неудач, а не на каждой попытке
+        if retryDelay >= 16, !hostCleared { hostCleared = true; YeelightLAN.host = nil }
         let delay = retryDelay
         retryTask = Task {
             try? await Task.sleep(for: .seconds(delay))

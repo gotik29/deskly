@@ -13,7 +13,7 @@ final class LanPresence: ObservableObject {
     @Published private(set) var remoteScreen: (host: String, os: String)?
 
     /// Подсветка ПК на Windows, которой можно управлять отсюда
-    struct RemoteRgb: Equatable { var host: String; var mode: String; var color: Int; var effect: String; var devices: Int; var at: Date }
+    struct RemoteRgb: Equatable { var host: String; var mode: String; var color: Int; var effect: String?; var devices: Int; var at: Date }
     @Published private(set) var remoteRgb: RemoteRgb?
 
     private let port: UInt16 = 47291
@@ -26,6 +26,20 @@ final class LanPresence: ObservableObject {
     private var expiry: Date = .distantPast
     private var bag = Set<AnyCancellable>()
     private lazy var host = Host.current().localizedName ?? "Mac"
+    /// Своя широковещательная копия вернулась — сокет живой
+    private var lastEcho: Date = .distantPast
+    private var pingAt: Date = .distantPast
+    private var wired = false
+    /// Поколение включения цвета экрана — отложенные «остановись» после выключения не шлём
+    private var screenGen = 0
+
+    /// Закрыть и открыть сокет заново (после запуска при входе macOS иногда не пускает пакеты в первый сокет)
+    func restart() {
+        if let src = source { src.cancel(); source = nil }   // fd закроет обработчик отмены
+        else if fd >= 0 { close(fd) }
+        fd = -1
+        start()
+    }
 
     func start() {
         guard fd < 0 else { return }
@@ -42,7 +56,7 @@ final class LanPresence: ObservableObject {
         let ok = withUnsafePointer(to: &addr) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) } }
         guard ok == 0 else {
             close(fd); fd = -1
-            syncLog.info("LanPresence: порт 47291 занят — повторю через минуту")
+            syncLog.notice("LanPresence: порт 47291 занят — повторю через минуту")
             Timer.scheduledTimer(withTimeInterval: 60, repeats: false) { [weak self] _ in Task { @MainActor in self?.start() } }
             return
         }
@@ -54,8 +68,19 @@ final class LanPresence: ObservableObject {
             guard n > 0, let obj = try? JSONSerialization.jsonObject(with: Data(buf[0..<n])) as? [String: Any] else { return }
             Task { @MainActor in self?.handle(obj) }
         }
+        src.setCancelHandler { close(sock) }
         src.resume()
         source = src
+        // владелец fd теперь source: закрывает его при отмене
+        syncLog.notice("LanPresence: сокет открыт")
+        ping()
+
+        guard !wired else { return }
+        wired = true
+        // самопроверка: раз в 30 с шлём себе «пинг»; своя копия не вернулась — сокет глухой, открываем заново
+        Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.ping() }
+        }
 
         // свои цвета экрана: сообщаем остальным
         ScreenSync.shared.$enabled.removeDuplicates().sink { [weak self] on in
@@ -72,14 +97,31 @@ final class LanPresence: ObservableObject {
         }
     }
 
+    private func ping() {
+        pingAt = Date()
+        send(["ping": 1])
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
+            Task { @MainActor in
+                guard let self, self.lastEcho < self.pingAt else { return }
+                syncLog.notice("LanPresence: своя копия не вернулась — открываю сокет заново")
+                self.restart()
+            }
+        }
+    }
+
     private func screenChanged(_ on: Bool) {
         heartbeat?.invalidate(); heartbeat = nil
+        screenGen += 1
         if on {
             // забираем лампу себе: остальные пусть остановятся. UDP может потерять пакет — шлём трижды
             since = Date().timeIntervalSince1970
+            let gen = screenGen
             for i in 0..<3 {
                 DispatchQueue.main.asyncAfter(deadline: .now() + Double(i) * 0.3) { [weak self] in
-                    Task { @MainActor in self?.send(["cmd": "stop-screen", "since": self?.since ?? 0]) }
+                    Task { @MainActor in
+                        guard let self, self.screenGen == gen, ScreenSync.shared.enabled else { return }
+                        self.send(["cmd": "stop-screen", "since": self.since])
+                    }
                 }
             }
             send(["screen": true, "since": since])
@@ -92,12 +134,18 @@ final class LanPresence: ObservableObject {
     }
 
     private func handle(_ m: [String: Any]) {
-        syncLog.debug("LanPresence: пакет \(m.keys.sorted().joined(separator: ","), privacy: .public)")
-        guard m["deskly"] != nil, let id = m["id"] as? String, id != me else { return }
-        // другая лампа — не наше дело
-        if let lamp = m["lamp"] as? String, let mine = YeelightLAN.host, !lamp.isEmpty, lamp != mine { return }
+        guard m["deskly"] != nil, let id = m["id"] as? String else { return }
+        if id == me { lastEcho = Date(); return }
         let host = m["host"] as? String ?? "компьютер"
         let os = m["os"] as? String ?? ""
+        // подсветка ПК адресуется по имени компьютера — от лампы не зависит
+        if let st = m["rgbState"] as? [String: Any] {
+            if remoteRgb == nil || remoteRgb?.host != host { syncLog.notice("LanPresence: подсветка ПК «\(host, privacy: .public)» на связи") }
+            remoteRgb = RemoteRgb(host: host, mode: st["mode"] as? String ?? "none", color: st["color"] as? Int ?? 0,
+                                  effect: st["effect"] as? String, devices: st["devices"] as? Int ?? 0, at: Date())
+        }
+        // цвета экрана: другая лампа — не наше дело
+        if let lamp = m["lamp"] as? String, let mine = YeelightLAN.host, !lamp.isEmpty, !mine.isEmpty, lamp != mine { return }
         // старые версии не присылают время — считаем, что включили только что
         let theirSince = (m["since"] as? Double) ?? Date().timeIntervalSince1970
         if m["cmd"] as? String == "stop-screen", ScreenSync.shared.enabled, theirSince >= since {
@@ -106,13 +154,10 @@ final class LanPresence: ObservableObject {
         }
         // обе трансляции идут (пакет «остановись» потерялся): уступает тот, кто включил раньше
         if m["screen"] as? Bool == true, ScreenSync.shared.enabled, m["since"] is Double {
-            if theirSince > since { ScreenSync.shared.stopByRemote() }
+            // включили почти одновременно (часы могут расходиться) — решает id, чтобы уступил ровно один
+            let theyWin = abs(theirSince - since) < 2 ? id.lowercased() > me.lowercased() : theirSince > since
+            if theyWin { ScreenSync.shared.stopByRemote() }
             else { send(["cmd": "stop-screen", "since": since]) }
-        }
-        if m["rgbState"] != nil { syncLog.info("LanPresence: rgbState от \(host, privacy: .public): \(String(describing: m["rgbState"]), privacy: .public)") }
-        if let st = m["rgbState"] as? [String: Any] {
-            remoteRgb = RemoteRgb(host: host, mode: st["mode"] as? String ?? "none", color: st["color"] as? Int ?? 0,
-                                  effect: st["effect"] as? String ?? "wave", devices: st["devices"] as? Int ?? 0, at: Date())
         }
         if let screen = m["screen"] as? Bool {
             if screen { remoteScreen = (host, os); expiry = Date().addingTimeInterval(25) }
@@ -181,7 +226,7 @@ struct RemoteRgbCard: View {
                         .buttonStyle(.plain)
                     }
                 }
-                if r.mode == "effect" {
+                if r.mode == "effect", r.effect != nil {
                     // эффекты рисует Deskly на Windows
                     HStack(spacing: 6) {
                         ForEach([("wave", "Волна"), ("rainbow", "Радуга"), ("breath", "Дыхание"), ("flow", "Переливы"), ("fire", "Огонь"), ("neon", "Неон")], id: \.0) { id, title in
@@ -196,7 +241,10 @@ struct RemoteRgbCard: View {
                         }
                     }
                 }
-                HStack(spacing: 9) {
+                if r.devices == 0 {
+                    Text("На ПК не найдено устройств подсветки — проверьте OpenRGB").font(.system(size: 11.5)).foregroundStyle(.secondary)
+                }
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 28, maximum: 28), spacing: 9)], alignment: .leading, spacing: 9) {
                     ForEach(SharedStore.favoriteColors.compactMap(\.rgb), id: \.self) { rgb in
                         Button { lan.sendRgb(color: rgb) } label: {
                             Circle().fill(Color(red: Double(rgb >> 16 & 255) / 255, green: Double(rgb >> 8 & 255) / 255, blue: Double(rgb & 255) / 255))

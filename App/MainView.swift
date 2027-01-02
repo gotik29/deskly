@@ -62,12 +62,11 @@ struct MainView: View {
                     // компьютер с Windows: включение, рабочий стол, подсветка ПК
                     item(.computer, "Компьютер", "pc")
                     if !model.skipYandex {
-                    if !favorites.isEmpty { item(.favorites, "Избранное", "star.fill") }
-                    if let info = model.info, !(info.scenarios ?? []).filter({ $0.isActive != false }).isEmpty {
-                        item(.scenarios, "Сценарии", "play.circle.fill")
-                    }
-
-                    caption("КОМНАТЫ")
+                        if !favorites.isEmpty { item(.favorites, "Избранное", "star.fill") }
+                        if let info = model.info, !(info.scenarios ?? []).filter({ $0.isActive != false }).isEmpty {
+                            item(.scenarios, "Сценарии", "play.circle.fill")
+                        }
+                        caption("КОМНАТЫ")
                     }
                     ForEach(model.skipYandex ? [] : (model.info?.orderedRooms ?? [])) { room in
                         let devices = (model.info?.devices ?? []).filter { $0.room == room.id && $0.canToggle }
@@ -174,7 +173,11 @@ struct MainView: View {
             if let info = model.info, !model.skipYandex, section != .computer { summary(info) }
             if !model.skipYandex, section != .computer { AllColorsButton() }
             if model.loading { ProgressView().controlSize(.small) }
-            CircleButton(symbol: "arrow.clockwise", help: "Обновить") { Task { await model.refresh() } }
+            CircleButton(symbol: "arrow.clockwise", help: "Обновить") {
+                // без Яндекса и на странице «Компьютер» обновлять нечего, кроме сети: лампа и связь с ПК
+                if model.skipYandex || section == .computer { Yeelight.shared.reconnect(); LanPresence.shared.restart() }
+                if !model.skipYandex { Task { await model.refresh() } }
+            }
         }
     }
 
@@ -243,12 +246,6 @@ struct MainView: View {
                 tiles(devices)
             case .scenarios:
                 ScenarioGrid(scenarios: (info.scenarios ?? []).filter { $0.isActive != false })
-            case .computer:
-                HStack(spacing: 14) {
-                    PCTile().frame(maxWidth: 360)
-                    PCGroupTile(info: info) { section = .pcGroup }.frame(maxWidth: 360)
-                    Spacer()
-                }
             default:
                 EmptyView()
             }
@@ -256,7 +253,12 @@ struct MainView: View {
             // без Умного дома Яндекса: ПК и лампа по сети работают, устройств Яндекса нет
             VStack(alignment: .leading, spacing: 14) {
                 if SharedStore.pcConfig.isSet { PCTile().frame(maxWidth: 360) }
-                if !model.skipYandex { NoYandexCard { section = .token } }
+                if YeelightLAN.host != nil || Yeelight.shared.reachable == true { BackLightControls().frame(maxWidth: 420) }
+                RemoteRgbCard()
+                if !SharedStore.pcConfig.isSet && YeelightLAN.host == nil && LanPresence.shared.remoteRgb == nil {
+                    Text("Здесь появятся компьютер с Windows, лампа на мониторе и подсветка ПК — настройте их в «Настройках».")
+                        .font(.system(size: 13)).foregroundStyle(.secondary).frame(maxWidth: 420, alignment: .leading)
+                }
             }
         } else if model.loading {
             ProgressView().frame(maxWidth: .infinity).padding(.top, 60)
@@ -395,31 +397,6 @@ struct UpdateBanner: View {
             .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(HomeStyle.coral.opacity(0.6), lineWidth: 1.5))
             .transition(.move(edge: .top).combined(with: .opacity))
         }
-    }
-}
-
-/// Карточка «Умный дом Яндекса не подключён» — для тех, кто пропустил подключение
-struct NoYandexCard: View {
-    let connect: () -> Void
-    var body: some View {
-        HStack(spacing: 16) {
-            Image(systemName: "house").font(.system(size: 22, weight: .semibold)).foregroundStyle(HomeStyle.coral)
-                .frame(width: 48, height: 48).background(Circle().fill(HomeStyle.text.opacity(0.06)))
-            VStack(alignment: .leading, spacing: 3) {
-                Text("Умный дом Яндекса не подключён").font(.system(size: 15, weight: .semibold)).foregroundStyle(HomeStyle.text)
-                Text("Лампа на мониторе, цвета экрана и компьютер работают и без него. Если появится — подключите.")
-                    .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 12)
-            Button(action: connect) {
-                Text("Подключить").font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
-                    .padding(.horizontal, 16).frame(height: 32).background(Capsule().fill(HomeStyle.coral))
-            }
-            .buttonStyle(.plain)
-        }
-        .padding(18)
-        .frame(maxWidth: 620, alignment: .leading)
-        .background(TileBackground(isOn: false, radius: 16))
     }
 }
 
