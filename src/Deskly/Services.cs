@@ -104,7 +104,7 @@ public sealed class Settings
     public int RgbColor { get; set; } = 0x8B5CF6;
     public int RgbBrightness { get; set; } = 100;
     /// Эффект подсветки: rainbow | wave | breath | flow | fire | neon
-    public string RgbEffect { get; set; } = "wave";
+    public string RgbEffect { get; set; } = "fill";
     public int RgbSpeed { get; set; } = 50;
     /// Красивое включение: волна света при запуске компьютера (вместе с Deskly)
     public bool RgbStartup { get; set; } = true;

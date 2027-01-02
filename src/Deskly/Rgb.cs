@@ -41,7 +41,7 @@ public sealed class Rgb
         ScreenSync.Shared.Sampled += c => { if (S.RgbMode == "screen") Send(c, throttleMs: 150); };
         _ = Task.Run(Loop);
         // красивое включение: при запуске Deskly (вместе с компьютером) — волна света, потом выбранный режим
-        if (S.RgbStartup && S.RgbMode != "none") startupUntil = DateTime.Now.AddSeconds(12);
+        if (S.RgbStartup && S.RgbMode != "none") startupUntil = DateTime.Now.AddSeconds(20);
         _ = Mchose.FindDock().ContinueWith(_ => { if (Mchose.DockPresent) { lastSent = -1; Push(); Notify(); } });
     }
 
@@ -159,7 +159,7 @@ public sealed class Rgb
     // MARK: эффекты — рисует сам Deskly, ~30 кадров в секунду, одинаково на всех устройствах
 
     public static readonly (string Id, string Title)[] Effects =
-        { ("wave", "Волна"), ("rainbow", "Радуга"), ("breath", "Дыхание"), ("flow", "Переливы"), ("fire", "Огонь"), ("neon", "Неон") };
+        { ("fill", "Заполнение"), ("wave", "Волна"), ("rainbow", "Радуга"), ("breath", "Дыхание"), ("flow", "Переливы"), ("fire", "Огонь"), ("neon", "Неон") };
 
     public void SetEffect(string id)
     {
@@ -204,12 +204,24 @@ public sealed class Rgb
             var t = (DateTime.Now - start).TotalSeconds;
             try
             {
-                if (welcome && (DateTime.Now - welcomeAt).TotalSeconds > 3.2)
+                if (welcome && (DateTime.Now - welcomeAt).TotalSeconds > 3.4)
                 {
                     welcome = false;
                     if (S.RgbMode != "effect") { fx?.Cancel(); fx = null; lastSent = -1; Push(); return; }
                 }
-                var frame = Devices.Where(d => d.Leds > 0).ToDictionary(d => d.Index, d => Enumerable.Range(0, d.Leds).Select(i => Pixel(t, i, d.Leds)).ToArray());
+                // все светодиоды всех устройств — одна цепочка: «по очереди» идёт от первого вентилятора к последнему
+                // сначала комплектующие (плата, вентиляторы, память), клавиатура и мышь — в конце цепочки
+                var devs = Devices.Where(d => d.Leds > 0)
+                    .OrderBy(d => System.Text.RegularExpressions.Regex.IsMatch(d.Name, "keyboard|mouse|клавиат|мыш|headset|mousepad", System.Text.RegularExpressions.RegexOptions.IgnoreCase) ? 1 : 0).ToList();
+                var total = Math.Max(1, devs.Sum(d => d.Leds));
+                var frame = new Dictionary<int, int[]>();
+                var offset = 0;
+                foreach (var d in devs)
+                {
+                    var o = offset;
+                    frame[d.Index] = Enumerable.Range(0, d.Leds).Select(i => Pixel(t, o + i, total)).ToArray();
+                    offset += d.Leds;
+                }
                 if (Connected && frame.Count > 0) await SendFrame(frame);
                 // док-станция: раз в секунду — средний цвет (её команды медленнее)
                 if (Mchose.DockPresent && (DateTime.Now - dockAt).TotalSeconds >= 1)
@@ -245,17 +257,34 @@ public sealed class Rgb
         var pos = n <= 1 ? 0 : i / (double)(n - 1);
         if (welcome)
         {
-            // приветствие: белая волна заполняет всё, затем переходит в цвет акцента
+            // приветствие: светодиоды загораются по очереди — вентилятор за вентилятором, —
+            // весь компьютер засветился, и свет плавно переходит в выбранный цвет
             var p = (DateTime.Now - welcomeAt).TotalSeconds;
-            var front = p / 1.6;
+            var front = p / 2.2;
             if (pos > front) return 0;
-            var white = 0xFFFFFF;
-            var target = S.RgbMode == "color" ? S.RgbColor : Palette.ToRgb(Palette.Coral);
-            var fade = Math.Clamp((p - 1.6) / 1.4, 0, 1);
-            return Mix(Dim(white, Math.Clamp((front - pos) * 4, 0.2, 1)), target, fade);
+            var target = S.RgbMode == "color" ? S.RgbColor : S.RgbMode == "effect" && S.RgbEffect == "breath" ? S.RgbColor : Palette.ToRgb(Palette.Coral);
+            var head = Math.Clamp((front - pos) * 6, 0, 1);              // яркая «голова» бегущего огня
+            var lit = Mix(0xFFFFFF, target, Math.Clamp((front - pos) * 2.5, 0, 1));
+            var fade = Math.Clamp((p - 2.2) / 1.0, 0, 1);
+            return Mix(Dim(lit, 0.35 + 0.65 * head), target, fade);
         }
         switch (S.RgbEffect)
         {
+            case "fill":
+            {
+                // заполнение по кругу: загорается по очереди, светится, плавно гаснет и снова
+                var cycle = 6.0 / sp;
+                var ph = (t % cycle) / cycle;                 // 0…1
+                var c = S.RgbColor;
+                if (ph < 0.45)
+                {
+                    var front = ph / 0.45;
+                    if (pos > front) return 0;
+                    return Mix(0xFFFFFF, c, Math.Clamp((front - pos) * 5, 0, 1));
+                }
+                if (ph < 0.8) { var b = Math.Sin((ph - 0.45) / 0.35 * Math.PI); return Dim(c, 0.75 + 0.25 * b); }
+                return Dim(c, 1 - (ph - 0.8) / 0.2);
+            }
             case "rainbow": return ToInt(Palette.FromHsv(t * 36 * sp, 1, 1));
             case "breath":
             {

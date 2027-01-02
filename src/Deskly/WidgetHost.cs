@@ -42,6 +42,7 @@ public abstract class DesktopWidget : Window
             try { DragMove(); } catch { }
             Snap();
             WidgetManager.ShowGrid(false);
+            if (Config.Theme == "auto") Render();   // новое место — новый цвет под виджетом
         };
         MouseRightButtonUp += (_, e) => { Menu(); e.Handled = true; };
         Loaded += (_, _) => SendToBottom();
@@ -99,8 +100,10 @@ public abstract class DesktopWidget : Window
     // MARK: оформление
 
     /// Цвет акцента: выбранный или из обоев
-    protected Color Accent => Config.Accent >= 0 ? Palette.FromRgb(Config.Accent) : Wallpaper.Accent;
-    protected bool Light => Config.Theme == "light";
+    /// Адаптивный фон: что на обоях под виджетом (обновляется при каждой перерисовке и после перетаскивания)
+    (Color Avg, double Luma, Color Vivid)? under;
+    protected Color Accent => Config.Accent >= 0 ? Palette.FromRgb(Config.Accent) : Config.Theme == "auto" && under is { } u ? u.Vivid : Wallpaper.Accent;
+    protected bool Light => Config.Theme == "light" || Config.Theme == "auto" && under is { Luma: > 0.58 };
     /// Шрифт виджета: тонкий, обычный, жирный, моноширинный
     protected FontFamily WFont => Config.Font switch
     {
@@ -128,12 +131,14 @@ public abstract class DesktopWidget : Window
 
     public void Render()
     {
+        if (Config.Theme == "auto")
+            under = Wallpaper.Under(new Rect(Left, Top, Math.Max(ActualWidth, 200), Math.Max(ActualHeight, 120)));
         UIElement content;
         try { content = Build(); }
         catch (Exception e) { App.Trace($"виджет {Config.Kind}: {e.Message}"); content = Text("Не получилось показать", 12, null, Dim); }
         var ac = Accent;
         // оформление не менялось — меняем только содержимое, свечение и фон не пересоздаём
-        var key = $"{Config.Theme}|{Config.Opacity}|{Config.Glow}|{Config.Corners}|{Config.Scale}|{ac}|{Config.BgColor}";
+        var key = $"{Config.Theme}|{Config.Opacity}|{Config.Glow}|{Config.Corners}|{Config.Scale}|{ac}|{Config.BgColor}|{Light}";
         if (key == lookKey && frameCache != null)
         {
             if (Config.Theme == "clear")
@@ -157,6 +162,12 @@ public abstract class DesktopWidget : Window
             // стекло: светлый блик сверху, темнее книзу — как матовое стекло на обоях
             "glass" => new LinearGradientBrush(
                 Color.FromArgb((byte)(a * 110), 0xFF, 0xFF, 0xFF), Color.FromArgb((byte)(a * 70), 0x20, 0x20, 0x28), 90),
+            // адаптивный: под светлыми обоями — светлое стекло, под тёмными — тёмное; оттенок — из обоев под виджетом
+            "auto" => under is { } uu
+                ? (uu.Luma > 0.58
+                    ? new SolidColorBrush(Color.FromArgb((byte)(a * 150), (byte)Math.Min(255, uu.Avg.R + 40), (byte)Math.Min(255, uu.Avg.G + 40), (byte)Math.Min(255, uu.Avg.B + 40)))
+                    : new SolidColorBrush(Color.FromArgb((byte)(a * 170), (byte)(uu.Avg.R * 0.45), (byte)(uu.Avg.G * 0.45), (byte)(uu.Avg.B * 0.45))))
+                : new SolidColorBrush(Color.FromArgb((byte)(a * 255), 0x12, 0x12, 0x14)),
             // в тон акцента: тёмная версия цвета обоев
             "tint" => new SolidColorBrush(Color.FromArgb((byte)(a * 255), (byte)(ac.R * 0.28), (byte)(ac.G * 0.28), (byte)(ac.B * 0.28))),
             // неон: почти чёрный, яркая рамка и сильное свечение
@@ -263,7 +274,7 @@ public static class WidgetManager
 
     public static List<(int Value, string Title)> Styles(string kind) => kind switch
     {
-        "clock" => new() { (0, "Крупные цифры"), (1, "Строгие"), (2, "Стрелки"), (3, "Неон"), (4, "День недели"), (5, "Минимал") },
+        "clock" => new() { (0, "Крупные цифры"), (1, "Строгие"), (2, "Стрелки"), (3, "Неон"), (4, "День недели"), (5, "Минимал"), (6, "Типографика"), (7, "Карточка даты") },
         "music" => new() { (0, "Полный"), (1, "Только диаграмма"), (2, "Мини-строка"), (3, "Крупная обложка") },
         "system" => new() { (0, "Кольца"), (1, "Полоски"), (2, "График"), (3, "Строка") },
         "fans" => new() { (0, "С режимами"), (1, "Компактный") },
@@ -402,12 +413,61 @@ public static class Wallpaper
         Microsoft.Win32.SystemEvents.UserPreferenceChanged += (_, e) =>
         {
             if (e.Category != Microsoft.Win32.UserPreferenceCategory.Desktop) return;
-            accent = null;
+            accent = null; image = null;
             System.Windows.Application.Current?.Dispatcher.InvokeAsync(() => Changed?.Invoke());
         };
     }
 
     public static Color Accent => accent ??= Compute() ?? Palette.Coral;
+
+    static (byte[] Px, int W, int H)? image;
+
+    /// Обои уменьшенной картинкой — для адаптивных виджетов (что под виджетом)
+    static (byte[] Px, int W, int H)? Image()
+    {
+        if (image != null) return image;
+        try
+        {
+            var sb = new System.Text.StringBuilder(520);
+            if (!SystemParametersInfo(0x0073, 520, sb, 0) || !File.Exists(sb.ToString())) return null;
+            var img = new BitmapImage();
+            img.BeginInit(); img.UriSource = new Uri(sb.ToString()); img.DecodePixelWidth = 192; img.CacheOption = BitmapCacheOption.OnLoad; img.EndInit();
+            var bmp = new FormatConvertedBitmap(img, PixelFormats.Bgra32, null, 0);
+            var px = new byte[bmp.PixelWidth * bmp.PixelHeight * 4];
+            bmp.CopyPixels(px, bmp.PixelWidth * 4, 0);
+            image = (px, bmp.PixelWidth, bmp.PixelHeight);
+        }
+        catch { image = null; }
+        return image;
+    }
+
+    /// Средний цвет и яркость обоев под прямоугольником экрана (обои считаем «заполнить», как по умолчанию в Windows)
+    public static (Color Avg, double Luma, Color Vivid)? Under(Rect r)
+    {
+        if (Image() is not { } im) return null;
+        double sw = SystemParameters.PrimaryScreenWidth, sh = SystemParameters.PrimaryScreenHeight;
+        var scale = Math.Max(sw / im.W, sh / im.H);
+        double ox = (sw - im.W * scale) / 2, oy = (sh - im.H * scale) / 2;
+        int x0 = (int)Math.Clamp((r.Left - ox) / scale, 0, im.W - 1), x1 = (int)Math.Clamp((r.Right - ox) / scale, 0, im.W - 1);
+        int y0 = (int)Math.Clamp((r.Top - oy) / scale, 0, im.H - 1), y1 = (int)Math.Clamp((r.Bottom - oy) / scale, 0, im.H - 1);
+        double R = 0, G = 0, B = 0, n = 0, vr = 0, vg = 0, vb = 0, vw = 0;
+        for (int y = y0; y <= y1; y++)
+            for (int x = x0; x <= x1; x++)
+            {
+                int i = (y * im.W + x) * 4;
+                double b = im.Px[i] / 255.0, g = im.Px[i + 1] / 255.0, rr = im.Px[i + 2] / 255.0;
+                R += rr; G += g; B += b; n++;
+                double mx = Math.Max(rr, Math.Max(g, b)), mn = Math.Min(rr, Math.Min(g, b));
+                var w = 0.02 + (mx - mn) * mx * 4; vr += rr * w; vg += g * w; vb += b * w; vw += w;
+            }
+        if (n == 0) return null;
+        R /= n; G /= n; B /= n;
+        var luma = 0.2126 * R + 0.7152 * G + 0.0722 * B;
+        var top = Math.Max(vr, Math.Max(vg, vb)) / vw;
+        var k = top > 0.01 ? 0.92 / top : 1;
+        var vivid = Color.FromRgb((byte)Math.Min(255, vr / vw * k * 255), (byte)Math.Min(255, vg / vw * k * 255), (byte)Math.Min(255, vb / vw * k * 255));
+        return (Color.FromRgb((byte)(R * 255), (byte)(G * 255), (byte)(B * 255)), luma, vivid);
+    }
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool SystemParametersInfo(uint action, uint param, System.Text.StringBuilder value, uint winIni);
 

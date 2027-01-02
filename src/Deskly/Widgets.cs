@@ -175,6 +175,36 @@ public sealed class ClockWidget : DesktopWidget
             }
             case 2:
                 return Analog(now, date);
+            case 6:
+            {
+                // типографика: огромные контурные часы, минуты — залитые цветом акцента
+                var p = new StackPanel();
+                var ft = new FormattedText(now.ToString("HH"), Ru, FlowDirection.LeftToRight,
+                    new Typeface(Config.Font == "regular" ? new FontFamily("Segoe UI Variable Display, Segoe UI") : WFont, FontStyles.Normal, FontWeights.Black, FontStretches.Normal),
+                    150, Brushes.White, 1.0);
+                var geo = ft.BuildGeometry(new Point(0, 0));
+                p.Children.Add(new Path { Data = geo, Stroke = Fore, StrokeThickness = 2, Fill = Brushes.Transparent, Margin = new Thickness(0, -28, 0, -40) });
+                var mm = Text(now.ToString("mm"), 64, FontWeights.Black, new SolidColorBrush(Accent));
+                mm.HorizontalAlignment = HorizontalAlignment.Right; mm.Margin = new Thickness(0, -10, 0, 0);
+                p.Children.Add(mm);
+                var d = Text(now.ToString("dddd", Ru).ToUpper(), 11, FontWeights.Bold, Dim); d.HorizontalAlignment = HorizontalAlignment.Right;
+                p.Children.Add(d);
+                return p;
+            }
+            case 7:
+            {
+                // карточка даты: крупное число, справа месяц, день недели и время
+                var row = new StackPanel { Orientation = Orientation.Horizontal };
+                var day = Text(now.Day.ToString(), 96, FontWeights.Black, new SolidColorBrush(Accent)); day.Margin = new Thickness(0, -14, 14, -14);
+                row.Children.Add(day);
+                var col = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+                col.Children.Add(Text(now.ToString("MMMM", Ru).ToUpper(), 16, FontWeights.Bold));
+                col.Children.Add(Text(now.ToString("dddd", Ru), 14, FontWeights.Medium, Dim));
+                var tm = Text(now.ToString("HH:mm"), 26, FontWeights.SemiBold); tm.Margin = new Thickness(0, 6, 0, 0);
+                col.Children.Add(tm);
+                row.Children.Add(col);
+                return row;
+            }
             case 3:
             {
                 // неон: цифры светятся цветом акцента

@@ -94,6 +94,23 @@ public sealed class WidgetEditor : Window
             return c;
         }
 
+        // готовые стили в один клик
+        p.Children.Add(Section("Готовые стили"));
+        var presets = new WrapPanel { Margin = new Thickness(0, 0, 0, 6) };
+        void Preset(string title, Action<WidgetConfig> set)
+        {
+            var b = new Border { Height = 32, Padding = new Thickness(14, 0, 14, 0), CornerRadius = new CornerRadius(16), Margin = new Thickness(0, 0, 8, 8),
+                Background = Ui.Fill, BorderBrush = Ui.Border, BorderThickness = new Thickness(1), Child = Ui.Label(title, 12.5, FontWeights.SemiBold) };
+            presets.Children.Add(Ui.Plain(b, () => { set(cfg); cfg.BgColor = -1; Apply(true); }));
+        }
+        Preset("Адаптивный", c => { c.Theme = "auto"; c.Font = "regular"; c.Opacity = 0.55; c.Glow = false; c.Corners = "round"; c.Accent = -1; });
+        Preset("Минимал", c => { c.Theme = "clear"; c.Font = "light"; c.Glow = false; c.Corners = "round"; });
+        Preset("Стекло", c => { c.Theme = "glass"; c.Font = "regular"; c.Opacity = 0.6; c.Glow = true; c.Corners = "round"; });
+        Preset("Неон", c => { c.Theme = "neon"; c.Font = "mono"; c.Opacity = 0.85; c.Corners = "soft"; });
+        Preset("Пастель", c => { c.Theme = "light"; c.Font = "bold"; c.Opacity = 0.8; c.Glow = false; c.Corners = "round"; });
+        Preset("Журнал", c => { c.Theme = "clear"; c.Font = "bold"; c.Glow = false; c.Scale = Math.Max(c.Scale, 1.3); });
+        p.Children.Add(presets);
+
         // вид
         var styles = WidgetManager.Styles(kind);
         if (styles.Count > 0)
@@ -117,7 +134,7 @@ public sealed class WidgetEditor : Window
         p.Children.Add(Section("Фон"));
         p.Children.Add(Line("Фон", Ui.Dropdown(new List<(string, string)>
         {
-            ("dark", "Тёмный"), ("light", "Светлый"), ("glass", "Стекло"), ("tint", "В тон акцента"), ("neon", "Неон"), ("clear", "Без фона"),
+            ("auto", "Адаптивный (по обоям)"), ("dark", "Тёмный"), ("light", "Светлый"), ("glass", "Стекло"), ("tint", "В тон акцента"), ("neon", "Неон"), ("clear", "Без фона"),
         }, cfg.Theme, v => { cfg.Theme = v; Apply(true); }, 200)));
         if (cfg.Theme != "clear")
         {
@@ -126,7 +143,7 @@ public sealed class WidgetEditor : Window
                 v => opLbl.Text = $"Плотность фона · {v}%");
             op.Width = 200;
             p.Children.Add(Row(opLbl, op));
-            if (cfg.Theme is not "tint")
+            if (cfg.Theme is not ("tint" or "auto"))
             {
                 var bgLbl = Ui.Label("Свой цвет фона", 13.5, FontWeights.Medium);
                 p.Children.Add(Row(bgLbl, Ui.Switch(cfg.BgColor >= 0, v => { cfg.BgColor = v ? 0x1E1B2E : -1; Apply(true); })));
