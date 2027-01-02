@@ -13,7 +13,13 @@ final class LanPresence: ObservableObject {
     @Published private(set) var remoteScreen: (host: String, os: String)?
 
     /// Подсветка ПК на Windows, которой можно управлять отсюда
-    struct RemoteRgb: Equatable { var host: String; var mode: String; var color: Int; var effect: String?; var devices: Int; var at: Date }
+    struct RemoteRgb: Equatable {
+        var host: String; var mode: String; var color: Int; var effect: String?; var devices: Int; var at: Date
+        /// На ПК настроен редактор подсветки — есть режим «Свой»
+        var custom = false
+        /// Эффекты, которые умеет Deskly на Windows (id, название); пусто — старая версия, берём свой список
+        var effects: [[String]] = []
+    }
     @Published private(set) var remoteRgb: RemoteRgb?
 
     private let port: UInt16 = 47291
@@ -142,7 +148,9 @@ final class LanPresence: ObservableObject {
         if let st = m["rgbState"] as? [String: Any] {
             if remoteRgb == nil || remoteRgb?.host != host { syncLog.notice("LanPresence: подсветка ПК «\(host, privacy: .public)» на связи") }
             remoteRgb = RemoteRgb(host: host, mode: st["mode"] as? String ?? "none", color: st["color"] as? Int ?? 0,
-                                  effect: st["effect"] as? String, devices: st["devices"] as? Int ?? 0, at: Date())
+                                  effect: st["effect"] as? String, devices: st["devices"] as? Int ?? 0, at: Date(),
+                                  custom: st["custom"] as? Bool ?? false,
+                                  effects: (st["effects"] as? [[String]])?.filter { $0.count == 2 } ?? [])
         }
         // цвета экрана: другая лампа — не наше дело
         if let lamp = m["lamp"] as? String, let mine = YeelightLAN.host, !lamp.isEmpty, !mine.isEmpty, lamp != mine { return }
@@ -205,6 +213,18 @@ import SwiftUI
 struct RemoteRgbCard: View {
     @ObservedObject private var lan = LanPresence.shared
 
+    /// «Свой» — раскраска из редактора подсветки на Windows, если он настроен
+    private func modes(_ r: LanPresence.RemoteRgb) -> [(String, String)] {
+        var m = [("off", "Выкл"), ("color", "Цвет"), ("effect", "Эффект"), ("lamp", "Лампа"), ("screen", "Экран")]
+        if r.custom || r.mode == "custom" { m.insert(("custom", "Свой"), at: 3) }
+        return m
+    }
+
+    private func effects(_ r: LanPresence.RemoteRgb) -> [(String, String)] {
+        if !r.effects.isEmpty { return r.effects.map { ($0[0], $0[1]) } }
+        return [("wave", "Волна"), ("rainbow", "Радуга"), ("breath", "Дыхание"), ("flow", "Переливы"), ("fire", "Огонь"), ("neon", "Неон")]
+    }
+
     var body: some View {
         if let r = lan.remoteRgb {
             VStack(alignment: .leading, spacing: 12) {
@@ -215,7 +235,7 @@ struct RemoteRgbCard: View {
                     Text("«\(r.host)»").font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
                 }
                 HStack(spacing: 6) {
-                    ForEach([("off", "Выкл"), ("color", "Цвет"), ("effect", "Эффект"), ("lamp", "Лампа"), ("screen", "Экран")], id: \.0) { id, title in
+                    ForEach(modes(r), id: \.0) { id, title in
                         let sel = r.mode == id
                         Button { lan.sendRgb(mode: id) } label: {
                             Text(title).font(.system(size: 12, weight: .semibold)).foregroundStyle(sel ? .white : HomeStyle.text)
@@ -228,8 +248,8 @@ struct RemoteRgbCard: View {
                 }
                 if r.mode == "effect", r.effect != nil {
                     // эффекты рисует Deskly на Windows
-                    HStack(spacing: 6) {
-                        ForEach([("wave", "Волна"), ("rainbow", "Радуга"), ("breath", "Дыхание"), ("flow", "Переливы"), ("fire", "Огонь"), ("neon", "Неон")], id: \.0) { id, title in
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 76), spacing: 6)], spacing: 6) {
+                        ForEach(effects(r), id: \.0) { id, title in
                             let sel = r.effect == id
                             Button { lan.sendRgb(effect: id) } label: {
                                 Text(title).font(.system(size: 11, weight: .semibold)).foregroundStyle(sel ? .white : HomeStyle.text)
@@ -256,7 +276,7 @@ struct RemoteRgbCard: View {
                 }
             }
             .padding(16)
-            .frame(maxWidth: 420, alignment: .leading)
+            .frame(maxWidth: 440, alignment: .leading)
             .background(TileBackground(isOn: false, radius: 16))
         }
     }
